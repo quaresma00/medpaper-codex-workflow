@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
+from datetime import date
 from dataclasses import asdict
 
 from . import paths
@@ -21,18 +22,12 @@ INPUTS = {
                           ".wf/benchmark_*_lock.json", "06_refs/library.json", "06_refs/verified.json",
                           "06_refs/fulltext/*", "06_refs/cache/*.xml"),
     "literature_coverage": ("01_protocol/artifact_benchmark.md", "06_refs/library.json", "07_manuscript/*.md"),
-    "executor_acceptance": (".wf/executor_acceptance_*.json", ".wf/benchmark_*_lock.json",
-                            "01_protocol/artifact_benchmark.md", "01_protocol/artifact_plan.json",
-                            "01_protocol/study_facts.json", "07_manuscript/*.md", "07_manuscript/claim_bindings.json",
-                            "04_tables/**/*.xlsx", "04_tables/table_captions.md", "05_figures/out/*", "05_figures/legends.md",
-                            "06_refs/library.json", "06_refs/refs.bib", "06_refs/fulltext/*",
-                            "08_submission/target_journal.json", "08_submission/submission_requirements.json",
-                            "08_submission/integration/**/*", "08_submission/bundle/**/*"),
+    "executor_acceptance": (),  # Actual acceptance sources are discovered below.
     "md_sections": (), "md_wordcount": (), "no_ai_boilerplate": (),
     "supplementary_methods_clean": ("07_manuscript/supplementary_methods.md",),
-    "numbers_have_provenance": ("06_refs/library.json", "06_refs/verified.json", "06_refs/fulltext/*", "06_refs/cache/*.xml", "01_protocol/protocol*.md", "03_analysis/results/*", "04_tables/**/*.xlsx",
+    "numbers_have_provenance": ("06_refs/library.json", "06_refs/verified.json", "06_refs/fulltext/retrieval_manifest.json", "06_refs/cache/*.xml", "01_protocol/protocol*.md", "03_analysis/results/*",
                                 "01_protocol/study_facts.json", "07_manuscript/claim_bindings.json",
-                                "08_submission/integration/claim_bindings.json", "00_input/author_info.json"),
+                                "08_submission/integration/claim_bindings.json", "00_input/author_info.json", "07_manuscript/methods.md"),
     "manuscript_structure": ("01_protocol/artifact_plan.json", "07_manuscript/title.md",
                              "07_manuscript/full_manuscript.md", "08_submission/target_journal.json"),
     "docx_bundle_ready": ("08_submission/bundle/**/*", "08_submission/docx_style.json",
@@ -40,7 +35,7 @@ INPUTS = {
                           "08_submission/integration/supplementary_methods.md", "01_protocol/artifact_plan.json",
                           "00_input/author_info.json"),
 }
-TTL_SECONDS = 120
+TTL_SECONDS = 24 * 60 * 60
 
 
 def descriptor(stage, spec):
@@ -101,10 +96,13 @@ class Receipts:
                         (k == "path" or k.endswith("_path") or k in {"manifest", "style"}))
         if spec["check"]=="numbers_have_provenance":
             patterns.append("01_protocol/artifact_plan.json")
+            if spec.get("source") == "tables":
+                patterns.extend(("04_tables/main/*.xlsx", "04_tables/supplementary/*.xlsx"))
             for location in ("07_manuscript/claim_bindings.json","08_submission/integration/claim_bindings.json"):
                 path=self.project/location
                 if path.is_file():
                     patterns.extend(row["source_path"] for row in json.loads(path.read_text(encoding="utf-8")).get("claims",[]) if row.get("kind")=="unit_scale" and row.get("source_path"))
+                    patterns.extend(row["fulltext"] for row in json.loads(path.read_text(encoding="utf-8")).get("source_claims",[]) if row.get("fulltext"))
             allowlist = self.project / "03_analysis/results/number_allowlist.tsv"
             if allowlist.is_file():
                 for line in allowlist.read_text(encoding="utf-8").splitlines():
@@ -121,8 +119,28 @@ class Receipts:
             if manifest.is_file():
                 patterns.extend(row["file"] for row in json.loads(manifest.read_text(encoding="utf-8")).get("items", []))
         if spec["check"] == "executor_acceptance":
-            for report in self.project.glob(".wf/executor_acceptance_*.json"):
-                patterns.extend(json.loads(report.read_text(encoding="utf-8")).get("inputs", {}))
+            from .benchmark import acceptance_files, acceptance_rel
+            layer, final = spec.get("layer", "science"), spec.get("final", False)
+            report_rel = acceptance_rel(layer, final)
+            patterns.extend((report_rel, f".wf/benchmark_{layer}_lock.json", "06_refs/verified.json",
+                             "06_refs/fulltext/retrieval_manifest.json", "07_manuscript/claim_bindings.json",
+                             "08_submission/integration/claim_bindings.json"))
+            patterns.extend(acceptance_files(self.project, layer, final=final))
+            report = self.project / report_rel
+            if report.is_file():
+                row = json.loads(report.read_text(encoding="utf-8"))
+                patterns.extend(row.get("inputs", {}))
+                for finding in row.get("display_findings", {}).values():
+                    if finding.get("reuse"):
+                        ref = finding["reuse"]
+                        patterns.append(ref["path"])
+                        original = json.loads((self.project / ref["path"]).read_text(encoding="utf-8"))
+                        production = ref["path"] == "01_protocol/display_review.json"
+                        prior = original.get("final_reviews" if production else "display_findings", {}).get(ref.get("id"), {})
+                        if prior.get("rendered_preview"): patterns.append(prior["rendered_preview"])
+                        patterns.extend(prior.get("source_hashes", {}))
+                from .medicalstyle import display_language_inputs
+                patterns.extend(display_language_inputs(self.project, layer, final, row))
         # Ctx redirects these scientific defaults to the current journal's derived layer.
         # Keep the default path too, so removal of the override also invalidates the check.
         from .checks import Ctx
@@ -145,6 +163,7 @@ class Receipts:
                     digests[rel]=_sha256(path)
                 files[pattern][rel]=digests[rel]
         payload = {"stage": stage.id, "spec": spec, "files": files, "engine": self.engine,
+                   "validation_date": date.today().isoformat(),
                    "targets": self.pipeline.targets, "config": self.state.config(),
                    "pipeline_version": self.state.data.get("pipeline_version"),
                    "engine_pin": self.state.data.get("engine_pin"),

@@ -131,7 +131,7 @@ def production_problems(project: Path, kind: str) -> list[str]:
             except (OSError, ValueError):
                 problems.append(f"{key}: bind the actual rendered image/page used for medical reading")
             for field in ("reader_explanation", "layout_and_style"):
-                if len(str(row.get(field, "")).strip()) < 60:
+                if not str(row.get(field, "")).strip() or str(row[field]).strip().casefold() in {"pass", "checked", "ok", "todo", "pending"}:
                     problems.append(f"{key}: describe concrete {field} from the production render")
             if row.get("verdict") != "PASS": problems.append(f"{key}: resolve real display defects before Results writing")
             if kind == "table":

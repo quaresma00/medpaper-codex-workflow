@@ -247,4 +247,5 @@ to Discussion; do not move every removed panel sentence into the legend.
 
 All panel text is black or near-black (`#000000`-`#1a1a1a`) at or above the size floor.
 Greying text down is not a way to keep explanation in the figure. Every removal is logged
-to `05_figures/moved_to_legend.md` with its actual destination and reconciled in the same edit.
+with its actual destination in the existing display review or revision item, and reconciled
+in the same edit. Do not create a separate movement log when there is no movement.

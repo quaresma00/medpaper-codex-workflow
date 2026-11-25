@@ -15,6 +15,8 @@ Required scientific reader tasks determine displays. Do not treat "focused", "co
 "nonredundant" as grounds to omit an applicable main selection flow or primary-result view.
 Map actual comparator figure/table pages to adopted/modified/omitted roles in the existing
 benchmark. Prototype with real complete data, without refitting approved results to draw.
+Same-template supplementary displays may share one source-bound representative prototype
+under efficient-quality.md; final displays are each medically and visually checked.
 If this study has fewer main figures than the comparator median, explain actual scientific
 differences and reader-task coverage in count_comparison. Cost, convenience and a generic
 claim that2–3 figures are enough do not justify an otherwise thin Original article.
@@ -43,6 +45,6 @@ already-read guidance and go directly to affected owner rules. After compaction 
 - low-cost previews under `01_protocol/prototypes/`
 
 ## Close
-Run `tools/wf.py check` (or the active scoped revision check). Fix actual failures before
-`tools/wf.py advance --note "<actual completed work>"`. Stages are not turn boundaries.
+Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
+Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
 Review stages still require the real author statement; generic continuation is not approval.

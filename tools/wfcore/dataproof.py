@@ -430,6 +430,71 @@ def _scan_caps(project: Path, files: list[dict], manifest: dict, state: object |
                 )
 
 
+class _CountEvidence:
+    """Reuse computations on current content, never source access or author decisions.
+
+    Every validation still hashes the complete acquired universe. Only expensive row
+    parsing/key-set comparisons are reused; changed bytes/options/rules invalidate them.
+    """
+    def __init__(self, project, raw_files):
+        self.project = project
+        self.path = project / ".wf/data_count_evidence.json"
+        self.hashes = {row["path"]: row["sha256"].lower() for row in raw_files}
+        from . import datasources
+        self.rules = [file_sha256(Path(__file__)), file_sha256(Path(datasources.__file__))]
+        try:
+            value = json.loads(self.path.read_text(encoding="utf-8"))
+            self.old = value.get("entries", {}) if value.get("schema_version") == 1 else {}
+            if not isinstance(self.old, dict): self.old = {}
+        except (OSError, ValueError, TypeError, AttributeError):
+            self.old = {}
+        self.new = {}
+
+    def key(self, kind, spec, sources):
+        from .datasources import input_path
+        hashes = {}
+        for rel in sorted(set(sources)):
+            if rel not in self.hashes:
+                self.hashes[rel] = file_sha256(input_path(self.project, rel))
+            hashes[rel] = self.hashes[rel]
+        return hashlib.sha256(json.dumps([kind, spec, hashes, self.rules], sort_keys=True).encode()).hexdigest()
+
+    def count(self, spec, raw_paths):
+        # Invalid/unregistered evidence always reaches the original validator.
+        if not isinstance(spec, dict) or spec.get("path") not in raw_paths:
+            return evidence_count(self.project, spec, raw_paths)
+        key = self.key("count", spec, [spec["path"]])
+        value = self.new.get(key, self.old.get(key))
+        if type(value) is not int or value < 0:
+            value = evidence_count(self.project, spec, raw_paths)
+        self.new[key] = value
+        return value
+
+    def joins(self, analysis, required):
+        if not required and "join_steps" not in analysis: return []
+        try:
+            sources = set()
+            for step in analysis.get("join_steps", []):
+                for spec in [*step.get("inputs", []), step.get("output", {})]:
+                    sources.add(spec["path"])
+            contract = "01_protocol/analysis_contract.json"
+            if (self.project / contract).is_file(): sources.add(contract)
+            key = self.key("joins", analysis, sources)
+            observed = self.new.get(key, self.old.get(key))
+            if not isinstance(observed, list) or not observed:
+                observed = observe_join_steps(self.project, analysis)
+            self.new[key] = observed
+            if [step.get("observed") for step in analysis["join_steps"]] != observed:
+                return ["complex_join observed counts/units/source hashes are missing or stale; run audit-joins on actual datasets"]
+            return []
+        except (OSError, UnicodeError, ValueError, TypeError, KeyError, ImportError) as exc:
+            return [str(exc)]
+
+    def save(self):
+        from .readiness import atomic_json
+        atomic_json(self.path, {"schema_version": 1, "entries": self.new})
+
+
 def validate(project: Path, state: object | None = None) -> Validation:
     problems: list[str] = []
     manifest_path = project / MANIFEST_REL
@@ -455,6 +520,7 @@ def validate(project: Path, state: object | None = None) -> Validation:
 
     raw_actual = inventory(project, "02_data/raw")
     code_actual = inventory(project, "02_data/acquisition")
+    counts = _CountEvidence(project, raw_actual)
     if not raw_actual:
         problems.append("02_data/raw contains no acquired payload or source receipt")
     if any(item["bytes"] == 0 for item in raw_actual):
@@ -500,7 +566,7 @@ def validate(project: Path, state: object | None = None) -> Validation:
             problems.append(f"{label} count fields must be non-negative integers")
             continue
         try:
-            proved_expected = evidence_count(project, source.get("source_total_evidence"), raw_paths)
+            proved_expected = counts.count(source.get("source_total_evidence"), raw_paths)
             if proved_expected != expected:
                 problems.append(f"{label}.source_total_expected={expected}, evidence proves {proved_expected}")
         except (OSError, UnicodeError, ValueError, KeyError, IndexError, json.JSONDecodeError) as exc:
@@ -512,7 +578,7 @@ def validate(project: Path, state: object | None = None) -> Validation:
             problems.append(f"{label}.received_count_evidence must contain raw payload count proof")
         else:
             try:
-                proved_received = sum(evidence_count(project, item, raw_paths) for item in received_specs)
+                proved_received = sum(counts.count(item, raw_paths) for item in received_specs)
                 if proved_received != received:
                     problems.append(f"{label}.records_received={received}, evidence proves {proved_received}")
             except (OSError, UnicodeError, ValueError, KeyError, IndexError, json.JSONDecodeError) as exc:
@@ -625,11 +691,13 @@ def validate(project: Path, state: object | None = None) -> Validation:
             if len(str(analysis.get("explanation", "")).strip()) < 40:
                 problems.append("complex_join requires a substantive count-reconciliation explanation")
             from .readiness import specific_contract_required
-            problems.extend(join_step_problems(project, analysis, required=specific_contract_required(project, state)))
+            problems.extend(counts.joins(analysis, required=specific_contract_required(project, state)))
         else:
             problems.append("analysis_dataset.relationship must be one_record_per_analysis_row or complex_join")
 
     _scan_caps(project, code_actual, manifest, state, problems)
+    if not problems:
+        counts.save()
     return Validation(
         not problems, problems, sources=len(sources), records_received=received_total,
         raw_files=len(raw_actual), bundle_sha256=computed_bundle,

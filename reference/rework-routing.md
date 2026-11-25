@@ -1,4 +1,4 @@
-# Scoped user revisions (v1.7)
+# Scoped user revisions
 
 ## Current local-revision fast path
 
@@ -15,7 +15,7 @@ purpose = "Source definition audit required by this study's actual analysis."
 
 Use the real owner and purpose. Paths are exact, project-relative and unique; wildcards,
 escaping paths and reassignment of existing outputs fail. The owning stage must still
-produce/check its declared files, future-stage rules still apply, and scientific source,
+produce/check its declared files, pre-existing future-stage files remain unaccepted drafts until their owner checks pass, and scientific source,
 scope and freeze protections remain. This accounts for a local file; it is not acceptance
 of its scientific contents. Do not add these example files when the study does not need them.
 
@@ -266,46 +266,12 @@ proven presentation amendment preserves its approval lineage and needs only actu
 checks and changed-page inspection; do not demand another independent audit or author answer.
 Unchanged artifacts may be reused; rebuild only the changed artifact and its actual dependants.
 
-## Decide the smallest sufficient correction before rebuilding
+## Rebuild and resume
 
-In the existing revision batch, map each genuine feedback item to its earliest source,
-actual consumers and acceptance criterion. The feedback wording is not itself a scientific
-classification: clarify a label without changing its meaning; a wrong denominator or
-overstated conclusion is a scientific correction even when it is one sentence. Preserve
-unchanged sources, analyses, accepted displays and manually edited journal material.
-
-Use `preview` before edits and `classify` on actual edited bytes before expensive builds.
-If equivalence is unclear, investigate the relevant before/after passages and their evidence;
-do not automatically rewind S19, rewrite the whole paper or declare it cosmetic. A new
-analysis proposed by a reviewer needs a scientific reason (it resolves validity, a substantive
-uncertainty or an actual author/journal request), not just its presence in the suggestion list.
-Optional stylistic preferences may be declined with a reason; objective defects may not.
-
-Revise the source, assemble only changed dependants, run the scoped check, then close once.
-Cached checks retain their original freshness and require identical actual inputs, rules,
-configuration and decisions. Closing verifies receipts and drift; changed evidence reruns
-the relevant check. Unknown/live checks stay conservative. Never manually mark a stale
-receipt passed or extend its timestamp. Two failed full rebuild cycles mean stop cascading,
-identify the unstable source and correct it locally, not reduce the requested quality.
-
-## Context and token discipline without quality loss
-
-Token use is reduced by avoiding repeated interpretation and irrelevant rereading, not by
-reducing the requested work:
-
-1. Preserve the user's exact feedback once, then resume from `tools/rework.py status` after
-   context compaction instead of reconstructing it from conversation memory.
-2. Read the active item, its declared source files, shared result/reference evidence and the
-   specific downstream consumers only. Do not reload every manuscript file for a local edit.
-3. Change the earliest source of truth. Reuse immutable raw data, verified literature,
-   analysis results, journal snapshots and unchanged artifacts when their hashes/dependencies
-   did not change.
-4. Rebuild only the dependency closure. A Methods wording change rebuilds manuscript/package
-   outputs but does not rerun data acquisition; a changed estimate reruns its analysis and all
-   dependent prose/tables/figures.
-5. Run cheap structural checks first, targeted scientific/functional checks second, and the
-   required final visual or independent review once on the resulting revision.
-6. Never cite token limits, context compaction, runtime or convenience as a reason to omit an
-   item, shrink the analysis, skip a gate, reduce literature verification or accept a partial
-   artifact. If the context compacts, continue from the persisted round until every item is
-   complete.
+The batch above is the single feedback record. Read the active item and real consumers;
+after compaction use `rework.py status`/`preflight`. Before expensive output classify the
+actual edit and rebuild only its dependency closure. Never change an unrelated file merely
+to record activity. Use `source-aligned-validation.md` for producer/consumer mechanics and
+`content-aware-amendments.md` for preserved approvals; read those only when applicable.
+Two cascading full builds require stabilizing the changing input and targeted repair.
+Token/runtime pressure cannot justify omitted science, actual rendering or acceptance.

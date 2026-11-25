@@ -153,7 +153,8 @@ class IncrementalQualityTests(unittest.TestCase):
         path = self.state.dir / "check_receipts.json"
         rows = json.loads(path.read_text())
         for row in rows.values():
-            row["at"] = time.time() - 121
+            from wfcore.gatecache import TTL_SECONDS
+            row["at"] = time.time() - TTL_SECONDS - 1
         atomic_json(path, rows)
         gates.run_stage(self.pipe, self.state, self.project, stage, reuse=True)
         self.assertEqual(self.state.data["check_reuse"]["reused"], 0)

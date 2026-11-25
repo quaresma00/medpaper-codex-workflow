@@ -88,7 +88,6 @@ Everything the Introduction and Discussion say about the literature comes from h
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "library: <n> fresh-PubMed-proven entries with readable source evidence; independent live gate passed; coverage gaps: <...>"
 ```
 

@@ -84,7 +84,6 @@ abbreviation, legend and cross-reference defects; bind actual executor findings 
 Out-of-range quantities need a coverage-based reason, not padded citations or lowered ranges.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "full manuscript assembled; selected title: <title>; keywords=<n>; figure legends=<n>"
 ```
 

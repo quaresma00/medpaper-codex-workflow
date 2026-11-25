@@ -69,7 +69,6 @@ changed science. Unknown equivalence is not automatically presentation.
 ```
 .\.venv\Scripts\python.exe tools/manuscript/scientific_freeze.py freeze
 .\.venv\Scripts\python.exe tools/manuscript/scientific_freeze.py verify
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "current review round explicitly approved; scientific master frozen"
 ```
 

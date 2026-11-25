@@ -20,8 +20,8 @@ the effect size and the data's limits are known. This is the last cheap exit.
    Reconcile the actual control, denominator and endpoint choices with the S03 design/method
    precedents. Keep their applicability and departures in the existing sections; do not
    re-search unchanged evidence or add a default registration/reporting form.
-2. Write `project/01_protocol/protocol_diff.md` - a plain list of v1 -> final changes,
-   one line each. This becomes the honest basis for any "pre-specified" claim in Methods.
+2. Keep the deviations in that one final-protocol section. Do not create a second manual
+   `protocol_diff.md`. Existing historical diff files remain source-bound and are preserved.
 3. Before decisions, read `reference/efficient-quality.md`. Persist the scientific rules in
    `01_protocol/analysis_contract.json` and the four-part clinical story in
    `01_protocol/study_facts.json`; link findings to executed result JSONs. Resolve material
@@ -62,7 +62,6 @@ the effect size and the data's limits are known. This is the last cheap exit.
 
 ## Outputs
 - `01_protocol/protocol_final.md`
-- `01_protocol/protocol_diff.md`
 - `01_protocol/analysis_contract.json`
 - `01_protocol/study_facts.json`
 - `01_protocol/writing_readiness.json`
@@ -75,7 +74,6 @@ the effect size and the data's limits are known. This is the last cheap exit.
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "protocol final; K deviations; go_nogo_2=<...>; realistic tier=<...>"
 ```
 

@@ -109,7 +109,6 @@ small local receipts; existing original payloads may stay in the registered sour
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "n=<rows>x<cols>; source=<x>; blockers=<missingness/dictionary gaps>"
 ```
 

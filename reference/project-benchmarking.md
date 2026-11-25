@@ -151,7 +151,12 @@ papers and read the resulting displays before declaring acceptance.
 At S10/S11 update `final_reviews` in the EXISTING `01_protocol/display_review.json`, leaving
 prototype `items` intact. Key by display ID. Each row needs `reviewed_file` (actual plan file),
 `sha256`, `rendered_preview`, `rendered_sha256`, `reader_explanation`, `layout_and_style`, and
-`verdict: PASS` only after actual inspection/resolution. Explain concrete medical understanding
+`verdict: PASS` only after actual inspection/resolution. Use concise observations; do not pad
+text to a character quota. Record the actual `contract_hash`, `source_hashes`, and the
+`medical_checks`/`visible_wording` described in medical-reader-presentation.md here once.
+The acceptance command can reuse these concrete findings for unchanged displays; it does
+not create medical observations. Changed bytes, result sources or contracts require reading
+that display again. Original records remain in place; no duplicate report is required. Explain concrete medical understanding
 and layout defects/fixes, not a repeat of technical QC. Render each planned table sheet; retain
 its actual page PNG/PDF under `.wf/display_previews/` so temp cleanup cannot erase evidence.
 A workbook's bytes are not a rendered page. A figure's actual PNG may itself be the preview.
@@ -188,9 +193,15 @@ Keep concise executor findings in a temporary `.wf/` JSON with `reviewer` (hones
 `findings` and `display_findings`, `range_deviations`, `unresolved`. `findings` covers
 `methods_logic`, `literature_coverage`, `display_completeness`, `discussion_flow`, `declarations`,
 `legends_and_crossrefs`, `reader_comprehension`, each with substantive `observation` and
-`verdict`. Explain inapplicability rather than fabricate activity. All routine defects must
+`verdict`. S22 preproduction requires only `declarations`, `legends_and_crossrefs`, and
+`reader_comprehension` of the journal adaptation; it retains source/coverage checks. S23 final
+acceptance still covers all dimensions and actual document pages. Explain inapplicability rather than fabricate activity. All routine defects must
 be resolved (`unresolved: []`) before PASS. Every display has its own concrete observation,
 actual `reviewed_file`, and `contract_hash` (SHA-256 of JSON reader_contract, sorted keys).
+Omit an unchanged display from new `display_findings` to let `accept` reference a matching
+original production/prior acceptance row. If none matches, acceptance fails until it is read.
+A reused row stores only `reuse: {path, id, finding_sha256}`. It resolves actual existing
+observations and current result/render hashes; chained reuse and changed meaning fail.
 Do not copy observations or claim human/independent review when it was an executor simulation.
 
 Use `benchmark.py metrics` to distinguish library size, actually cited main references,

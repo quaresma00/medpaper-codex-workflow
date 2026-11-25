@@ -54,6 +54,6 @@ merely because local files exist; never draft an AI-use disclosure without the e
 - the journal-required Word, figure, table and supplementary upload files
 
 ## Close
-Run `tools/wf.py check` (or the active scoped revision check). Fix actual failures before
-`tools/wf.py advance --note "<actual completed work>"`. Stages are not turn boundaries.
+Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
+Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
 Review stages still require the real author statement; generic continuation is not approval.

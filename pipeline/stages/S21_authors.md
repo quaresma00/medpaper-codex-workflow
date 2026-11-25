@@ -78,7 +78,6 @@ requires local definitions, retain them only when `target_journal.json` records
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "author/admin facts supplied; title page and required statements assembled; missing user-owned fields=<none or list>"
 ```
 

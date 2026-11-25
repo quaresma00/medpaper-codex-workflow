@@ -159,8 +159,8 @@ def manuscript_review_package_current(ctx: Ctx) -> Result:
             "manuscript_review_package_current",
             "; ".join(details[:8]),
             [
-                "Return to S19 and run tools/manuscript/review_package.py build.",
-                "Present the printed ZIP path and every review-material path to the user.",
+                "This check belongs to a historical ZIP-based workflow; preserve the old archive.",
+                "Use tools/review_round.py for current review work. Do not rewind or create a new review ZIP.",
             ],
         )
     return Result(
@@ -178,7 +178,7 @@ def s19_review_release_explicit(ctx: Ctx) -> Result:
         return Result(
             False, "s19_review_release_explicit",
             "current S19 review ZIP is not valid: " + "; ".join(details[:6]),
-            ["Build, verify and present the current S19 review ZIP before requesting approval."],
+            ["Historical ZIP approval only; current review uses tools/review_round.py with the actual author statement."],
         )
     decision = ctx.state.decision("manuscript_human_reviewed")
     if not decision or decision.get("value") != "NO_FURTHER_REVIEW":

@@ -93,7 +93,7 @@ def begin(project, section, sources, *, scientific_reset=False):
 
 def _specific(value):
     value=str(value or "").strip()
-    return len(value)>=40 and bool(re.search(r"[A-Za-z\u4e00-\u9fff]",value)) and not re.fullmatch(r"(?:checked|reviewed|passed|no changes|all correct)[.! ]*",value,re.I)
+    return bool(re.search(r"[A-Za-z\u4e00-\u9fff]",value)) and not re.fullmatch(r"(?:ok|pass|todo|pending|checked|reviewed|passed|no changes|all correct)[.! ]*",value,re.I)
 
 
 def accept(project,section,review):

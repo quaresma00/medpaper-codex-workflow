@@ -1,38 +1,33 @@
 # Quality-preserving execution
 
-Use bounded field/error queries and cap the combined output of parallel reads; do not
-concatenate several long manuals and reread them after truncation. Reuse loaded guidance
-and the verified environment. Stages are not default turn boundaries: continue unblocked
-work and pause only for a material missing decision, source or authorization.
+Read only the part needed now. Use `wf timings --limit 10` for measured slow operations;
+process durations are not total wall-clock time and unavailable token usage stays unknown.
+`wf advance` runs gates; use `wf check` for diagnosis, not a mandatory duplicate. Failures
+leave dependants pending. Continue unblocked work through stage boundaries.
 
-Managed process records now include UTC start/end, monotonic elapsed seconds, stage and
-revision ID in their existing JSON. Unavailable model token/cost usage is null, not an
-estimate. Concurrent process-duration totals are not wall-clock duration. Do not create a
-new telemetry dossier or claim quantified savings without real platform measurements.
-Use `wf timings --limit 10` to locate measured slow checks/processes before optimizing.
-The latest validation timing file is replaced in place and never serves as a PASS receipt.
-Required-input failure leaves dependent checks pending. Each revision shares its initial
-snapshot and rereads final bytes to detect drift; no persistent timestamp-only shortcut
-is used for manuscript acceptance.
-Use `rework.py preflight` and explicit `finish` from `rework-routing.md` to reduce manual
-closure steps while keeping actual checks and inspections. Full builds remain bounded;
-repeat only affected artifact/page checks after the initial complete review.
+| Operation | Authoritative detail |
+|---|---|
+| S06 scientific convergence and S07 prototype schema | Sections below |
+| Actual medical text/table/figure acceptance | medical-reader-presentation.md and project-benchmarking.md |
+| R production or a justified Matplotlib/Tavotto exception | r-first.md |
+| Feedback batch, affected owners and closure | rework-routing.md |
+| Approved content or author-edited Word | content-aware-amendments.md |
+| Real build sources, migration and incremental checks | source-aligned-validation.md |
+| Selected journal and actual upload files | journal-adaptation.md |
+| Independent reviews and exact author confirmation | review-rounds-and-word-tables.md |
+| Authentic literature and external capabilities | codex-integration.md |
 
-For already approved versions, `content-aware-amendments.md` supersedes generic reconfirmation
-instructions below for proven presentation changes only. Keep actual scoped checks and
-visual inspection; do not commission another unchanged independent review or rewind S19.
+Reuse source-bound findings rather than rewrite proof of unchanged work. Pure checks may
+reuse exact content/rule/configuration/decision identities for 24 hours; hits never extend
+freshness. Live-source, approval and freeze checks remain separate. Acquisition still hashes
+the complete accessible raw universe; unchanged byte/rule-bound counts and joins reuse actual
+prior computations. Analysis verification hashes shared producer inputs once per invocation.
+Never substitute timestamps alone for content identity or skip needed scientific checks.
 
-For composed sources, journal display migration, inspected-only files and final Word repair,
-read `source-aligned-validation.md`. A full round proof may be reused unchanged for 24 hours;
-that is distinct from the 120-second pure-check cache. Cosmetic changes retain scientific
-freezes and do not rehash the whole raw population; changed scientific inputs still require
-their original integrity checks. Final portal counts use typed article-specific requirements.
-
-Use this at S06/S07, when collecting feedback, and when producing a journal package.
-Keep the 25 stages. A checkpoint does not authorize reducing scope or ending an unblocked task.
-At S07/S13-S17 and S20-S23 also read `project-benchmarking.md`: actual close full-text evidence,
-sealed project choices, argument-role coverage and executor acceptance replace numeric quotas.
-Reuse already read unchanged sources; no extra independent auditor or user-approval stop.
+Freeze content before expensive output. After two full builds identify cascading changes and
+switch to affected-source corrections. Use one complete rendered overview plus detailed
+inspection of first/last, changed and structurally critical pages. Read every final display;
+do not repeatedly render unchanged pages or produce extra acceptance dossiers.
 
 ## Before writing: S06
 
@@ -160,157 +155,13 @@ non-exclusive-category footnotes and readable physical sizing. Engineering metad
 backstage. Full regular expressions or implementation specifics belong in a supplement only
 when scientifically needed, not merely because they exist in code.
 
-## Production and Tavotto
 
-Read `r-first.md`: new publication graphics default to R; processing may use Python.
-Choose method-specific engines before analysis, reuse approved results instead of duplicate
-fitting, and use the R runner's real provenance/QA plus visual inspection. Tavotto is
-Matplotlib-only, not a requirement to translate R graphics into Python.
+Repeated supplementary layouts may use `prototype_of` referencing one directly inspected
+representative in `display_review.json.items`. Both plan entries declare the identical
+`prototype_template: {file: <actual script/template>, parameters: <nonempty layout settings>}`;
+the representative review binds `template_sha256`. The member keeps its own `id`,
+`contract_hash` and `source_hashes`. Main displays, new layouts and chained reuse still need
+actual prototypes. Each final supplement retains individual medical/visual production review.
 
-At S10/S11 reuse approved semantics. Prefer vector PDF plus a PNG preview; create TIFF only
-when the chosen journal requires it at S23. Use co-located literal filenames for each Matplotlib
-script and PDF under `05_figures/out/` (legacy separated scripts remain readable). Keep Python
-as the source of truth. For user-facing Matplotlib figures use the installed `tavotto-figure`
-skill and its desktop handoff after rendering and visual QA; resolve the skill's actual path.
-The user's desktop-first instruction overrides the skill's default embedded canvas. Read the
-handoff JSON: success requires `ok: true`, `parameterizable: true`, `launch: "desktop"`.
-Call MCP health only when using MCP capabilities; lack of an authorized embedded canvas must
-not block desktop handoff. Report structured desktop failures and the recovery step. Never
-substitute a browser. Nonstructural visual changes stay in Tavotto overrides; data, axes and
-artists change in the producing language. Store journal-specific scripts/overrides/exports in integration,
-preserving the frozen scientific figures. Internal diagnostics do not require desktop handoff.
-
-## Feedback and incremental work
-
-Read `rework-routing.md`. `batch` collects without rewinding/building; `seal --why` records
-the user's end-of-batch/apply-now instruction and activates scoped work at the review checkpoint. A complete request to implement
-the supplied feedback already permits `batch --sealed`; do not invent another confirmation.
-Deduplicate identical requests; merge overlapping acceptance criteria without losing a request.
-New feedback reopens collection. Do not mark/close a collecting batch.
-
-`rebuild_files` is the file dependency closure, not all files after a stage number. Bundle
-manifest items should declare `source_files` for their actual inputs; this is especially
-important for figure/table copies, combined supplements and blinding variants. Source paths
-are project-relative. If an input affects a document, list it even if its role has a default.
-An administrative edit must propagate to every document actually containing that fact; a
-layout edit should touch only that file. Control-only maintenance uses its own deterministic
-tool (for example `package_review.py sync-evidence`), with no artificial human revision round.
-Result JSONs may declare `source_files` plus their `script`/`built_by` producer. With legacy
-unmapped data inputs or analysis helpers, the closure conservatively includes all analysis
-results; do not infer that absent dependency metadata means no downstream effect. This list
-is an affected/recheck plan, not permission to overwrite user-edited or frozen files blindly.
-The engine now enforces output scope and protects unrelated files. Shared builders need a
-selective output option; otherwise editing one shared script conservatively affects its
-declared consumers. After a plan edit use `rework.py refresh`: an observed entry-only diff
-can preserve unrelated displays. Shared/global edits, added/removed/reordered entries and
-missing baseline snapshots remain conservative. General result-field pruning is not yet
-supported: never infer independence from missing metadata. Use the saved `validation_stages`
-without navigating backwards. Do not rewrite an unaffected paragraph just because its file
-is in the recheck closure. `status --full` restores completed items when genuinely needed.
-
-Pure local checks may reuse content-hashed receipts for up to 120 seconds on `wf advance`.
-Files, engine rules, relevant configuration and decisions must still match. Failed, unknown,
-live-source, acquisition, approval and freeze checks are never reused by this cache. Receipt
-hits do not extend their lifetime. An early missing-input failure leaves dependent gates
-pending and cannot be forced past. Renewable evidence is separate from authored-content
-signatures; changed evidence is revalidated against its real gates before a round closes.
-
-## Medical reader-facing acceptance
-
-Benchmark actual medical prose/tables/figures, not only display counts. Keep one primary
-clinical message per display, natural clinical labels, interpretable reference groups,
-explicit units/denominators and appropriate uncertainty. Store the five-field
-`reader_contract` (population, comparison, measure, denominator_and_units, interpretation_limit)
-inside each artifact-plan entry. Resolve abbreviation placement at S07 so S17 does not
-deliberately undo and rebuild table footnotes. Methods is concise design-adapted prose;
-Results follows the clinical question, not scripts or every analysis block. Retain null
-prespecified findings and clinically required model-performance/diagnostic evidence.
-
-Technical paths, receipt IDs, QA scores, pipeline states and JSON schemas stay backstage.
-They may be useful in internal notes but are not manuscript headings, figure annotations
-or table columns. Preserve scientifically necessary definitions and limitations in normal
-medical language. A value merely found somewhere in result JSON is insufficient: verify
-its endpoint, population, comparator, units, denominator, time window and adjustment set.
-
-S18 reads actual rendered figures as well as the prose and tables. Use
-`review_round.py start --scope manuscript` once and bind its hashes inside the independent report,
-alongside Reader comprehension and Medical presentation findings. No second report or
-additional mandatory agent is introduced. Automated coverage cannot certify human-like
-understanding; the independent reviewer must actually inspect the files and explain defects.
-
-Editorial basis: ICMJE, Preparing a Manuscript for Submission to a Medical Journal
-(checked 2026-09-26): https://www.icmje.org/recommendations/browse/manuscript-preparation/preparing-for-submission.html .
-
-Before expensive production record `rework.py build --scope full --why <batch purpose>` or
-`--scope targeted --why <changed files>`. After two full builds identify the unstable input,
-freeze it and switch to targeted corrections. This is not a cap on requested revisions or QA.
-Run cheap checks first, content checks next, then one complete overview plus first/last,
-changed and structurally critical pages in detail. Inspect unchanged pages again only when
-new evidence warrants it. Keep summaries in the existing round and stage notes, not new dossiers.
-
-## Journal submission
-
-At S20 freeze `08_submission/submission_requirements.json` from current official instructions:
-`article_type`, `required_upload_roles` (a list), `blinding`, and `word_count` with
-`include_sections`, `limit`, `abstract_limit`, `source`. Use null limits when the guide is silent
-and record that fact in `source`; do not invent journal limits. Optional `section_aliases` maps
-actual DOCX headings (lowercase) to standard section names. Freeze the actual upload roles,
-not a generic list of every possible submission asset.
-
-At S21 collect only required administrative facts in one request, reusing answers already given.
-`00_input/author_info.json` is the sole administrative source; do not duplicate it as a second
-editable submission-facts file. Derive title page, declarations, cover letter and portal fields
-from it. Derive supported declarations from the study governance assessment. Only genuinely missing institutional decisions, funding, author or conflict facts need targeted questions.
-AI disclosure remains user-controlled under the standing instruction.
-
-At S23 write `bundle/manifest.json` with each upload's `role`, `file`, `required_by` and
-`source_files`. Keep renders, human handoff checklist and QA under `08_submission/evidence/`.
-After final DOCX construction run `tools/manuscript/submission_fields.py`. It extracts the actual
-DOCX title, abstract and keywords, computes counts using the recorded section scope, and binds
-`portal_fields.json` to final bytes plus the administrative source. It refuses unresolved track
-changes or over-limit text. Its explicit Unicode tokenizer is not advertised as Word's UI
-count; if the journal/portal requires Microsoft Word's own count, check that in Word and
-resolve the discrepancy before confirmation. Do not use draft Markdown counts as final counts.
-
-At S24 after explicit user confirmation, record the OK decision first and run
-`tools/package_review.py freeze`. This creates an upload-only SHA-256 identity and a read-only
-`08_submission/releases/<freeze_id>/` with the exact files plus `upload_manifest.json`.
-The working bundle is retained for revisions. Read-only attributes prevent accidental edits,
-not deliberate tampering; `verify` checks both file content and attributes. Any changed upload
-requires a new approval/release. Evidence refreshes do not change upload identity. Changes to
-official requirements do require targeted compliance revalidation and a current audit context.
-
-At S25 the independent reviewer reads the release files and official instructions. Its verdict
-must bind both `Freeze ID` and the current `Audit context ID` from `evidence_manifest.json`.
-Audit an unchanged release/context at most once unless a material defect warrants re-review.
-If delegation is unavailable, make a clearly labelled local preliminary review and preserve
-the pending independent audit; never relabel the main agent as independent or issue final PASS.
-Before actual upload run `package_review.py verify`. Preview/portal working copies must never
-be saved over the release. Portal-only actions and the final submission remain user-controlled.
-
-## Reference identity
-
-Verification schema 3 binds PMID, DOI, PMCID, the complete ordered author list, collective names,
-given names, initials and suffixes to raw PubMed records. BibTeX protects collective authors as
-literals; comma-form personal names retain surname particles. Export checks compare complete
-BibTeX/RIS output, not just citekey counts. Identity verification does not establish that a
-paper supports a claim: read the relevant source at S14-S16 and include support/limitations in
-existing deep-read notes. Verify rendered author names and numbering during final Word QA.
-
-S13 and S25 always perform a fresh independent live check, never trusting the reusable cache.
-Other gates reuse hashed live XML for at most 24 hours when every current identity
-still matches; changed identities or expired/invalid evidence require a fresh request and fail
-closed on network failure. `status` never triggers network checks. Ordinary `check` prints
-failures plus a summary; `--full` reveals diagnostic detail. These changes save repeated work
-without allowing a fabricated boolean or stale record to become evidence.
-
-Technical format references: NCBI PubMed XML DTD (retrieved 2026-09-26)
-https://dtd.nlm.nih.gov/ncbi/pubmed/out/pubmed_250101.dtd and CSL name variables (checked 2026-09-25)
-https://docs.citationstyles.org/en/stable/specification.html#name-variables .
-
-## v1.14 execution update
-
-Read `reference/quality-before-writing.md` at this checkpoint. Its sequencing, source-based
-declarations, no free numeric whitelist, soft size budgets and exact current-version confirmation
-supersede older conflicting instructions. Do not create external-review materials by default.
-
+Prototype sharing saves duplicate layout development, never data acquisition, results,
+clinical rationale or final inspection. Changed template/parameters invalidate reuse.

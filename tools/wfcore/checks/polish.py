@@ -29,10 +29,6 @@ def _wanted_sections(ctx: Ctx) -> set[str]:
     return {name for name in LEGACY_SECTIONS if ctx.p(f"07_manuscript/{name}").exists()}
 
 
-def _polish_tool(ctx: Ctx) -> Path:
-    return ctx.pipeline.raw and Path(__file__).resolve().parents[2] / "text" / "polish.py"
-
-
 @check("polish_snapshot_exists")
 def polish_snapshot_exists(ctx: Ctx) -> Result:
     facts = ctx.p(f"{SNAPSHOT}/facts.json")
@@ -219,26 +215,6 @@ def _env(ctx: Ctx) -> dict:
             "MEDPAPER_PROJECT": str(ctx.project),
             "MEDPAPER_ROOT": str(Path(__file__).resolve().parents[3]),
             "PYTHONIOENCODING": "utf-8"}
-
-
-def _declared_limits(text: str) -> dict[str, int]:
-    """Pull numeric caps out of the quoted guidelines."""
-    out: dict[str, int] = {}
-    patterns = [
-        (r"abstract[^.\n]{0,60}?(\d{2,4})\s*words", "abstract"),
-        (r"(\d{2,4})\s*words[^.\n]{0,30}?abstract", "abstract"),
-        (r"(?:main\s+text|manuscript|body|article)[^.\n]{0,60}?(\d{3,5})\s*words", "main"),
-        (r"(\d{3,5})\s*words[^.\n]{0,40}?(?:main\s+text|manuscript|body|excluding)", "main"),
-        (r"references?[^.\n]{0,40}?(?:max(?:imum)?|limit(?:ed)?\s*to|up\s+to|no\s+more\s+than)"
-         r"[^.\n]{0,20}?(\d{1,3})", "references"),
-        (r"(?:max(?:imum)?|up\s+to|no\s+more\s+than)\s*(\d{1,3})\s*references?", "references"),
-    ]
-    low = text.lower()
-    for rx, kind in patterns:
-        m = re.search(rx, low)
-        if m and kind not in out:
-            out[kind] = int(m.group(1))
-    return out
 
 
 def _ref_count(ctx: Ctx) -> int:

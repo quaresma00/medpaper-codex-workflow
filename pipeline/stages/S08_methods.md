@@ -7,7 +7,7 @@ Write a concise, journal-native main Methods section. Create a supplementary Met
 only when reproducibility requires detail that would obscure the main narrative.
 
 ## Inputs
-- `01_protocol/protocol_final.md` and `01_protocol/protocol_diff.md`
+- `01_protocol/protocol_final.md` (including its deviations section; read an existing historical `protocol_diff.md` only if present)
 - `02_data/codebook.md`, `02_data/provenance.md`
 - `03_analysis/method_scan.md` (for the methods you cite)
 - `03_analysis/results/*.json` (for every number)

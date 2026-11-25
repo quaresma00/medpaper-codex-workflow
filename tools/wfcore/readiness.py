@@ -125,8 +125,12 @@ def writing_sources(project: Path, *, validate_analysis: bool = True) -> dict[st
         if not str(rel).startswith("03_analysis/results/") or not str(rel).endswith(".json"):
             raise ValueError(f"not a result source: {rel}")
         json.loads(_safe_path(project, rel)[1].read_text(encoding="utf-8"))
-    explicit = [CONTRACT, FACTS, "01_protocol/protocol_final.md", "01_protocol/protocol_diff.md",
+    explicit = [CONTRACT, FACTS, "01_protocol/protocol_final.md",
                 "02_data/acquisition_manifest.json"]
+    # Old studies keep their real deviation source; new studies use the final
+    # protocol's deviations section, without maintaining a second manual copy.
+    if (project / "01_protocol/protocol_diff.md").is_file():
+        explicit.append("01_protocol/protocol_diff.md")
     files = {rel: _safe_path(project, rel)[1] for rel in explicit}
     files.update({rel: _safe_path(project, rel)[1] for rel in support})
     for pattern in ("03_analysis/code/**/*", "03_analysis/results/*.json"):
@@ -201,9 +205,37 @@ def verify_displays(project: Path) -> list[str]:
         problems = []
         benchmarked = (project / "01_protocol/artifact_benchmark.md").is_file()
         reader_accounts = set()
+        supplementary = {entry["id"] for group in ("supp_figures", "supp_tables") for entry in plan.get(group, [])}
         for key, entry in expected.items():
             row = observed[key]
             contract = entry.get("reader_contract", {})
+            shared = row.get("prototype_of")
+            if shared:
+                # Only repeated supplemental layouts may share an inspected prototype.
+                # Each final display still receives its own production/medical reading.
+                representative = expected.get(shared, {})
+                template = entry.get("prototype_template", {})
+                if (key not in supplementary or shared == key or shared not in observed
+                        or observed[shared].get("prototype_of")
+                        or key.startswith("Figure") != shared.startswith("Figure")
+                        or not isinstance(template, dict) or not template.get("file")
+                        or not isinstance(template.get("parameters"), dict) or not template["parameters"]
+                        or template != representative.get("prototype_template")):
+                    problems.append(f"{key}: only same-kind supplementary displays with the same actual template/parameters may share a direct prototype")
+                else:
+                    _, template_file = _safe_path(project, template["file"])
+                    if (not template_file.is_file() or observed[shared].get("template_sha256") != _sha256(template_file)):
+                        problems.append(f"{key}: representative prototype does not bind the current layout template")
+                from .benchmark import contract_hash
+                if row.get("contract_hash") != contract_hash(entry):
+                    problems.append(f"{key}: shared prototype still needs its own current clinical contract")
+                for field in ("population", "comparison", "measure", "denominator_and_units", "interpretation_limit"):
+                    if not _populated(contract.get(field)):
+                        problems.append(f"{key}: missing reader_contract.{field}")
+                source_hashes = {r: _sha256(_safe_path(project, r)[1]) for r in entry.get("source_results", [])}
+                if row.get("source_hashes") != source_hashes:
+                    problems.append(f"{key}: shared prototype's result bindings are stale")
+                continue
             if benchmarked:
                 from .benchmark import contract_hash
                 if row.get("contract_hash") != contract_hash(entry) or row.get("question") != contract.get("question"):

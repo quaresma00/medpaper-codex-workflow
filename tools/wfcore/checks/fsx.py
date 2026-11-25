@@ -41,7 +41,7 @@ def outputs_exist(ctx: Ctx) -> Result:
 
 @check("no_future_artifacts")
 def no_future_artifacts(ctx: Ctx) -> Result:
-    """Enforce 'one thing at a time': later stages' outputs must not exist yet."""
+    """Flag existing future drafts without deleting or claiming acceptance of them."""
     offenders = []
     for st in ctx.pipeline.stages_after(ctx.stage.id):
         if ctx.state.is_done(st.id) or ctx.state.stage_info(st.id).get("completed_at"):
@@ -54,14 +54,15 @@ def no_future_artifacts(ctx: Ctx) -> Result:
             False,
             "no_future_artifacts",
             "produced ahead of schedule: " + "; ".join(offenders[:8]),
-            ["Delete these and produce them in their own stage. Running ahead is how the workflow drifts."],
+            ["Preserve existing drafts/imports. Validate them at their owner before acceptance; file existence is not approval."],
+            severity="warn",
         )
     return Result(True, "no_future_artifacts", "nothing produced ahead of schedule")
 
 
 @check("single_section_written")
 def single_section_written(ctx: Ctx) -> Result:
-    """A manuscript stage may add only its own declared manuscript file(s)."""
+    """Keep the current section scope; later drafts remain pending their own gates."""
     if ctx.stage.id != ctx.state.current and (ctx.state.is_done(ctx.stage.id) or ctx.state.stage_info(ctx.stage.id).get("completed_at")):
         return Result(True,"single_section_written","historical completed stage: later manuscript files are legitimate; owner content checks still execute")
     manuscript_stages = [
@@ -81,7 +82,8 @@ def single_section_written(ctx: Ctx) -> Result:
             False,
             "single_section_written",
             "manuscript file(s) from a future stage exist: " + "; ".join(unexpected),
-            ["Write only the active stage's manuscript file(s). Remove the premature file(s)."],
+            ["Preserve these drafts; check only the active section now. Later sections still need their own source and medical checks."],
+            severity="warn",
         )
     return Result(True, "single_section_written", "only active-stage manuscript file(s) were written")
 

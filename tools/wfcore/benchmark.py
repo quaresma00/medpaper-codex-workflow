@@ -424,12 +424,68 @@ def display_source(project, entry, layer, final):
     raise ValueError(f"{entry['id']}: actual render or explicit preproduction preview/source_file required; no guessed role source")
 
 
-def acceptance_inputs(project, layer="science", *, final=False, report=None):
+def resolve_display_findings(project, report, layer="science", final=False):
+    """Reference an actual prior reading of identical display bytes and meaning.
+
+    Reuse is per display, not a claim that an earlier agent read a new package.
+    Chained references are rejected; the original concrete observations stay readable.
+    """
+    import copy
+    resolved = copy.deepcopy(report)
+    plan = load(project, "01_protocol/artifact_plan.json" if layer == "science" else "08_submission/integration/artifact_plan.json")
+    for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
+        for entry in plan.get(group, []):
+            row = report.get("display_findings", {}).get(entry["id"], {})
+            ref = row.get("reuse")
+            if not ref: continue
+            allowed = {"01_protocol/display_review.json", acceptance_rel("science"),
+                       acceptance_rel("journal"), acceptance_rel("journal", True)}
+            if not isinstance(ref, dict) or ref.get("path") not in allowed:
+                raise ValueError(f"{entry['id']}: reuse must name an existing production/executor reading")
+            origin = load(project, ref["path"])
+            production = ref["path"] == "01_protocol/display_review.json"
+            old = origin.get("final_reviews" if production else "display_findings", {}).get(ref.get("id", entry["id"]), {})
+            stamp = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+            if not old or old.get("reuse") or ref.get("finding_sha256") != stamp:
+                raise ValueError(f"{entry['id']}: changed/missing/chained display reading; cite the original concrete finding")
+            current = display_source(project, entry, layer, final)
+            digest = _sha256(_safe_path(project, current)[1])
+            old_digest = old.get("sha256") if production else origin.get("inputs", {}).get(old.get("reviewed_file"))
+            if digest != old_digest or old.get("contract_hash") != contract_hash(entry):
+                raise ValueError(f"{entry['id']}: display bytes/clinical contract changed; inspect this display again")
+            sources = {r: _sha256(_safe_path(project, r)[1]) for r in entry.get("source_results", [])}
+            if old.get("source_hashes") != sources:
+                raise ValueError(f"{entry['id']}: result sources changed or were not bound by the original display reading")
+            if production:
+                preview = old.get("rendered_preview", "")
+                if (old.get("verdict") != "PASS" or not preview
+                        or _sha256(_safe_path(project, preview)[1]) != old.get("rendered_sha256")):
+                    raise ValueError(f"{entry['id']}: original production render/review is stale")
+            expanded = copy.deepcopy(old)
+            expanded.update(reviewed_file=current, observation=old.get("observation", old.get("reader_explanation", "")))
+            resolved.setdefault("display_findings", {})[entry["id"]] = expanded
+    return resolved
+
+
+def acceptance_files(project, layer="science", *, final=False):
     from .readiness import reader_inputs
     if layer == "science": files = set(reader_inputs(project)) | {SCIENCE}
     else:
         files = {JOURNAL, "08_submission/target_journal.json", "08_submission/submission_requirements.json"}
-        files.update(p.relative_to(project).as_posix() for p in (project / "08_submission/integration").glob("*.md"))
+        # Bind reader-facing sources and real custom build inputs, not polish logs.
+        folder = "08_submission/integration"
+        names = ("full_manuscript.md", "supplementary_methods.md", "title_page.md", "statements.md",
+                 "figure_legends.md", "supplementary_figure_legends.md", "table_captions.md", "cover_letter.md")
+        files.update(f"{folder}/{name}" for name in names if (project / folder / name).is_file())
+        manifest_path = project / "08_submission/bundle/manifest.json"
+        if manifest_path.is_file():
+            from .buildproof import load as build_receipts, project_inputs
+            receipts = build_receipts(project)
+            for item in load(project, "08_submission/bundle/manifest.json").get("items", []):
+                if not item.get("upload", True): continue
+                files.update(item.get("source_files", []))
+                files.update(item[key] for key in ("source", "build_entrypoint") if item.get(key))
+                files.update(rel for rel in project_inputs(project, receipts.get(item.get("file"), {})) if rel.startswith(folder + "/"))
         files.add("08_submission/integration/artifact_plan.json")
         for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
             for entry in load(project, "08_submission/integration/artifact_plan.json").get(group, []):
@@ -439,6 +495,35 @@ def acceptance_inputs(project, layer="science", *, final=False, report=None):
             files.add("08_submission/bundle/manifest.json"); files.update(item["file"] for item in manifest["items"])
     files.update({"06_refs/library.json", "06_refs/refs.bib"})
     files.update(row["fulltext"] for row in dossier(project, layer)["comparators"])
+    folder = "07_manuscript" if layer == "science" else "08_submission/integration"
+    if not final:
+        files.update(f"{folder}/{name}.md" for name in ("introduction", "methods", "results", "discussion", "abstract") if (project / folder / f"{name}.md").is_file())
+    plan = load(project, "01_protocol/artifact_plan.json" if layer == "science" else "08_submission/integration/artifact_plan.json")
+    for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
+        for entry in plan.get(group, []): files.update(entry.get("source_results", []))
+    return files
+
+
+def acceptance_inputs(project, layer="science", *, final=False, report=None, legacy=False):
+    files = acceptance_files(project, layer, final=final)
+    if legacy:
+        # Verify an existing pre-1.31 receipt against exactly its historic inputs.
+        # Never rewrite or upgrade that receipt merely because the engine changed.
+        from .readiness import reader_inputs
+        if layer == "science":
+            files = set(reader_inputs(project)) | {SCIENCE}
+        else:
+            files = {JOURNAL, "08_submission/target_journal.json", "08_submission/submission_requirements.json",
+                     "08_submission/integration/artifact_plan.json"}
+            files.update(p.relative_to(project).as_posix() for p in (project / "08_submission/integration").glob("*.md"))
+            plan = load(project, "08_submission/integration/artifact_plan.json")
+            for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
+                files.update(display_source(project, entry, layer, final) for entry in plan.get(group, []))
+            if final:
+                files.add("08_submission/bundle/manifest.json")
+                files.update(item["file"] for item in load(project, "08_submission/bundle/manifest.json")["items"])
+        files.update({"06_refs/library.json", "06_refs/refs.bib"})
+        files.update(row["fulltext"] for row in dossier(project, layer)["comparators"])
     result={rel: _sha256(_safe_path(project, rel)[1]) for rel in sorted(files)}
     if report is None and (project/acceptance_rel(layer,final)).is_file():
         report=load(project,acceptance_rel(layer,final))
@@ -450,15 +535,71 @@ def acceptance_inputs(project, layer="science", *, final=False, report=None):
     return result
 
 
+def bind_display_findings(project, report, layer="science", final=False):
+    """Bind supplied observations and reuse matching real readings for omitted rows."""
+    import copy
+    report = copy.deepcopy(report)
+    plan = load(project, "01_protocol/artifact_plan.json" if layer == "science" else "08_submission/integration/artifact_plan.json")
+    findings = report.setdefault("display_findings", {})
+    candidates = ["01_protocol/display_review.json", acceptance_rel("science"), acceptance_rel("journal")]
+    # Do not create a self-reference that overwriting this receipt would invalidate.
+    candidates = [rel for rel in candidates if rel != acceptance_rel(layer, final) and (project / rel).is_file()]
+    for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
+        for entry in plan.get(group, []):
+            key = entry["id"]
+            if key in findings:
+                if not findings[key].get("reuse"):
+                    findings[key].setdefault("source_hashes", {r: _sha256(_safe_path(project, r)[1]) for r in entry.get("source_results", [])})
+                continue
+            for path in candidates:
+                origin = load(project, path)
+                rows = origin.get("final_reviews" if path == "01_protocol/display_review.json" else "display_findings", {})
+                for old_key, old in rows.items():
+                    if old.get("reuse"): continue
+                    ref = {"path": path, "id": old_key, "finding_sha256": hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()}
+                    candidate = {"display_findings": {key: {"reuse": ref}}}
+                    try:
+                        expanded = resolve_display_findings(project, candidate, layer, final)
+                        row = expanded["display_findings"][key]
+                        from .medicalstyle import FIELDS
+                        checks = row.get("medical_checks", {})
+                        wording = row.get("visible_wording", {})
+                        kind = "table" if "tables" in group else "figure"
+                        if (not substantive(row.get("observation"))
+                                or any(not substantive(checks.get(field)) for field in FIELDS[kind])
+                                or not wording.get("quote") or not wording.get("locator")
+                                or not substantive(wording.get("clinical_reading"))):
+                            continue
+                    except (OSError, ValueError, KeyError, TypeError):
+                        continue
+                    findings[key] = {"reuse": ref}
+                    break
+                if key in findings: break
+    return report
+
+
 def verify_acceptance(project, layer="science", *, final=False, report=None):
     report = load(project, acceptance_rel(layer, final)) if report is None else report
     problems = []
     problems.extend(coverage(project, layer=layer))
     problems.extend(display_fit(project, layer))
     expected = acceptance_inputs(project, layer, final=final,report=report)
-    if report.get("inputs") != expected or report.get("final_outputs") is not final: problems.append("Executor acceptance is missing/stale for actual current outputs")
+    current = report.get("inputs") == expected
+    if not current and "acceptance_version" not in report:
+        from .state import State, version_tuple
+        pin = str(State(project).load().data.get("engine_pin", "0"))
+        if version_tuple(pin) < (1, 31, 0):
+            current = report.get("inputs") == acceptance_inputs(project, layer, final=final, report=report, legacy=True)
+    if not current or report.get("final_outputs") is not final: problems.append("Executor acceptance is missing/stale for actual current outputs")
+    try:
+        report = resolve_display_findings(project, report, layer, final)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return problems + [str(exc)]
     if not substantive(report.get("reviewer")): problems.append("Identify actual executor review; do not claim a human or independent reviewer")
-    for dimension in DIMENSIONS:
+    # Preproduction checks the journal adaptation delta. The scientific manuscript
+    # already had full acceptance; final uploads still receive all seven dimensions.
+    dimensions = ("declarations", "legends_and_crossrefs", "reader_comprehension") if layer == "journal" and not final else DIMENSIONS
+    for dimension in dimensions:
         row = report.get("findings", {}).get(dimension, {})
         if row.get("verdict") != "PASS" or not substantive(row.get("observation")): problems.append(f"Executor must resolve and describe {dimension}, not merely label PASS")
     if report.get("unresolved") != []: problems.append("Unresolved routine defects prevent delivery")

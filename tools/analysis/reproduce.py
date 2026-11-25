@@ -52,12 +52,28 @@ def canonical(value):
     return value
 
 
-def identity(project, rel, value):
+def identity(project, rel, value, *, digests=None):
+    # One read-only verification pass may have many outputs from the same input.
+    # Never retain this memo across verify/run calls: new calls re-read actual bytes.
+    digests = {} if digests is None else digests
+    def digest(path):
+        path = path.resolve()
+        stat = path.stat()
+        stamp = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+        if path not in digests:
+            value = _sha256(path)
+            after = path.stat()
+            if stamp != (after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                raise ValueError(f"Input changed during analysis verification: {path.name}")
+            digests[path] = (stamp, value)
+        elif digests[path][0] != stamp:
+            raise ValueError(f"Input changed during analysis verification: {path.name}")
+        return digests[path][1]
     env = value.get("environment", {})
     if env.get("writer") != "medpaper-results-v1":
         raise ValueError(f"{rel}: no executed writer receipt; rerun the actual producer, never backfill")
     script, file = _safe_path(project, env["script"])
-    if not script.startswith("03_analysis/code/") or _sha256(file) != env.get("script_sha256"):
+    if not script.startswith("03_analysis/code/") or digest(file) != env.get("script_sha256"):
         raise ValueError(f"{rel}: producer is missing or changed")
     inputs = env.get("inputs")
     if not isinstance(inputs, dict) or not inputs:
@@ -65,12 +81,12 @@ def identity(project, rel, value):
     from analysis.results import is_scientific_input
     if any(not is_scientific_input(source) for source in inputs):
         raise ValueError(f"{rel}: downstream manuscript/display was incorrectly declared as analysis input; correct the actual producer dependency instead of replaying prose changes")
-    hashes = {r: _sha256(input_path(project,r)) for r in inputs}
+    hashes = {r: digest(input_path(project,r)) for r in inputs}
     if hashes != inputs:
         raise ValueError(f"{rel}: input changed; run only the affected producer and true dependents")
     if env.get("language") == "R" and "renv" in env and env["renv"] != renv_context(project):
         raise ValueError(f"{rel}: R environment activation/lockfile changed; rerun the affected producer before reusing its evidence")
-    return {"output": _sha256(_safe_path(project, rel)[1]), "script": env["script_sha256"], "inputs": hashes}
+    return {"output": digest(_safe_path(project, rel)[1]), "script": env["script_sha256"], "inputs": hashes}
 
 
 def run(project, script, timeout=3600, *, log_project=None):
@@ -124,12 +140,13 @@ def verify(project):
         state = project / ".wf/state.json"
         required = json.loads(state.read_text(encoding="utf-8")).get("analysis_receipts_required", False) if state.exists() else False
         defects = []
+        digests = {}
         for rel, value in results(project).items():
             if not value.get("environment", {}).get("writer"):
                 if required or rel in report:
                     defects.append(f"{rel}: executed receipt missing; run the real producer, do not hand-write verification")
                 continue  # Explicit legacy compatibility; no claim that it was reproduced.
-            current = identity(project, rel, value)
+            current = identity(project, rel, value, digests=digests)
             proof = report.get(rel, {})
             retained = _safe_path(project, proof.get("replayed", "missing"))[1]
             if proof.get("identity") != current or not retained.is_file() or _sha256(retained) != proof.get("replay_sha256"):

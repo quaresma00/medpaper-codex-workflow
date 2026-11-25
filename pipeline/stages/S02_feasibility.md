@@ -63,6 +63,5 @@ than impressions. A wrong GO here wastes the entire pipeline.
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "go_nogo_1=<...>; N papers screened; gap = <...>"
 ```

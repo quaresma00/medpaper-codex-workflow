@@ -28,16 +28,17 @@ the existing fact-preservation checks. The scientific master remains unchanged.
    explicit References heading and concise Figure legends at the end.
 4. Run `tools/text/polish.py diff` and `tools/text/polish.py lint` again. Restore and redo
    any wording edit that loses or adds a number, citation or artifact reference.
-5. Keep the existing `polish_log.md` concise: actual changes, retained context-dependent
-   terminology and substantive reading findings. Do not write a justification per harmless word.
+5. Record substantive changes and retained contextual wording once in the existing revision
+   item or polish report. No separate `polish_log.md` is required.
    New lint reports bind current sources, linter and exceptions; rerun only this cheap check
    when those inputs change, never analysis or an unrelated Word build.
-6. Reread the complete manuscript and optional supplementary Methods, then record
-   `polish_reviewed YES` with a concrete reason.
+6. Read the actual changed passages, neighbouring transitions and journal-required sections.
+   Reuse accepted unchanged medical wording; record `polish_reviewed YES` with the actual
+   adaptation scope. This is not another whole-paper polish/read. S23 retains the final
+   complete medical/content reading and visual QA of the actual uploads.
 
 ## Outputs
 - `08_submission/integration/polish_report.json`
-- `08_submission/integration/polish_log.md`
 
 ## Hard rules
 - Wording only. Never change a number, citekey, artifact reference or conclusion strength.
@@ -48,13 +49,13 @@ the existing fact-preservation checks. The scientific master remains unchanged.
 - Do not add content or an AI-use disclosure during polishing.
 
 ## Close
-Complete journal preproduction executor acceptance from the same-journal benchmark and actual
+Complete scoped journal preproduction acceptance (declarations, legends/cross-references,
+and medical meaning of the changed passages) from the same-journal benchmark and actual
 integration sources: `benchmark.py accept --layer journal --review <findings.json>`.
 Resolve Methods/Discussion organization, declaration order, main/supp legends and sourced
 limits before expensive Word. Use explicit prototype/source_file paths for unbuilt journal
 displays, never pretend a future output was inspected. Final-upload acceptance remains S23.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "journal polish complete; facts preserved; abstract/main/reference limits pass; read by eye"
 ```

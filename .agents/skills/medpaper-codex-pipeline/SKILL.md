@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.30.0"
+  version: "1.31.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -13,7 +13,7 @@ absent, use uv run --python 3.13 python bootstrap.py.
 
 Read this workspace's AGENTS.md once, then run tools/wf.py status and tools/wf.py card
 with its .venv/Scripts/python.exe. After compaction use wf handoff. Complete active work,
-check and advance; stages are gates, not turn boundaries. Reuse already-read guidance.
+advance (it checks gates); use check for diagnosis. Stages are not turn boundaries. Reuse already-read guidance.
 For drafting read reference/medical-writing.md and actual study sources; do not reload
 execution manuals into each writing turn. For a specific operation use AGENTS.md's topic router.
 For revisions use reference/rework-routing.md and a persisted batch; keep the review checkpoint,

@@ -140,7 +140,6 @@ Run `tools/manuscript/benchmark.py seal` before closing. Do not reduce its prote
 or required argument roles after drafting to get a green check; use a justified scoped replan.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "inventory: <F main / T main / F supp / T supp> vs benchmark <range>; legends written"
 ```
 

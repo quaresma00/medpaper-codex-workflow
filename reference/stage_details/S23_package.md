@@ -152,7 +152,6 @@ Inspect actual references/numbering, each main/supp legend, declarations and upl
 Do not present routine defects to the user as a finished package or call generation submission.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "submission package built and visually verified; Word typography/link/heading audit passed; ready for user package review"
 ```
 

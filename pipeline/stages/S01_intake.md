@@ -61,7 +61,6 @@ rewrite an old unconfigured study just for an engine upgrade.
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "idea normalized; design=<x>; unresolved: <...>"
 ```
 

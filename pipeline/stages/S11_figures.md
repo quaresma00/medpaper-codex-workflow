@@ -65,7 +65,8 @@ forest with explicit measure/null/scale; it formats existing estimates without r
    They do not repeat Results directions/effect estimates. Preserve journal-mandated risk
    tables, flow counts, units and essential source-bound statistics. Use the existing
    legend length as advisory unless the journal explicitly limits it; record actual moved
-   material in 05_figures/moved_to_legend.md.
+   material in the existing figure review or active revision item, only when text actually moves.
+   No separate moved_to_legend.md is required.
 8. Write 05_figures/manifest.json with actual renderer, script, source_results, png/pdf,
    width/size_mm/dpi, R/package versions or the Python exception, and review_rounds.
    SVG/rmeta/artist sidecars are backstage QC, not submission uploads.
@@ -84,7 +85,6 @@ code and inspect the deterministic new render.
 ## Outputs
 - 05_figures/manifest.json
 - 05_figures/qc/qc_report.json
-- 05_figures/moved_to_legend.md
 - Co-located producing scripts and PDF/PNG; legacy separated scripts remain supported.
 
 ## Hard rules
@@ -94,7 +94,6 @@ No gratuitous 3-D/gridlines or unplanned figures. Missing inspection is pending,
 
 ## Close
 ```powershell
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "Declared R/Python outputs rendered; measured QC and actual visual review completed; unresolved items stated."
 ```
 

@@ -12,7 +12,8 @@ If the environment is absent, run `uv run --python 3.13 python bootstrap.py`.
 After compaction use `wf handoff` and the active card; reuse guidance already read.
 For stalls use `wf timings` and the current failing prerequisite. Installation smoke checks
 are separate from release regression tests; do not rerun the development suite per study.
-Complete active work, run `wf check`, then `wf advance --note "..."`. Gates are not turn
+Complete active work and run `wf advance --note "..."` (it runs the gates). Use `wf check`
+for diagnosis before fixes, not as a mandatory duplicate immediately before advance. Gates are not turn
 boundaries; continue unblocked work. S10 tables -> S11 figures -> S09 Results -> S12 crosscheck
 is the execution order despite stable IDs. Use `card <stage> --details` only when needed.
 
@@ -178,7 +179,10 @@ references each own their topic; this policy contains no historical supersession
   needs affected owner work, renewed S19 review, explicit approval and freeze, then scoped S24
   consumer updates instead of replaying S20-S23. Preserve unrelated author edits and prior releases.
   Word-only layout repair requires the visible-text baseline. Never detach-patch final narrative.
-- Freeze the S06 analysis/story and test cheap S07 prototypes before production. At S23 derive
+- Freeze the S06 analysis/story and test cheap S07 prototypes before production. Repeated
+  supplemental layouts may share a source-bound template prototype; each actual final display
+  still receives medical and visual reading. Reuse the original concrete display findings
+  across acceptance checkpoints when bytes, result sources and clinical meaning match. At S23 derive
   portal fields/counts from final Word and unified author facts. Use actual source/build
   dependencies, bounded handoffs, exact UTF-8 author-text files and isolated figure jobs.
   IO pending is not PASS. After two full builds diagnose cascades and correct incrementally;

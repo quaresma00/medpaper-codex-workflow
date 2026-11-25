@@ -1,6 +1,6 @@
-# Clinical presentation, complete review closure and low-cost correction (v1.16)
+# Clinical presentation and scoped correction
 
-## Runtime retrospective follow-up (v1.17)
+## Runtime rules: consult only for the affected operation
 
 This addresses verified workflow defects from anonymized execution feedback. Soft writing budgets,
 clinical labels, complete finding dispositions, delta reviews, semantic heading roles and
@@ -21,7 +21,7 @@ presentation amendments remain authoritative; do not add duplicate gates/agents/
   `reference/stage_details/`; read the applicable procedure on first use (`card --details`),
   then reuse it. This reduces repeated context, not scientific scope or required checks.
 - Completed-stage `single_section_written` no longer rejects legitimate later review
-  files. Active-stage restrictions still apply. Captions need real explanatory text, not
+  files. Pre-existing later drafts are advisory at active stages, never a delete/recreate instruction. Captions need real explanatory text, not
   a magic `abbrevi`/`footnote` word; actual S10 table structure verifies notes below EACH
   bottom rule. Long notes are advisory at generation and reviewed for medical utility;
   the 300-character BODY-cell guard must not be applied to notes.
@@ -65,18 +65,6 @@ Read at S06/S07, percentage reporting, review rounds and rework. This is an exte
 existing readiness, medical-reader acceptance and source-owned revisions, not another
 orchestrator, report dossier or mandatory reviewer. Never copy another engine's finding
 as an established fact about this engine or an unprovided paper.
-
-## Evidence from this implementation
-
-Codex already has full-data acquisition and numeric/source binding, separate scientific
-and journal copies, presentation-amendment lineage, real managed build dependencies,
-guarded builder outputs and scoped validation. Analysis replay hashes only actual producer
-code/data/results, not manuscript prose; don't rerun it for wording. Existing S18 already
-reads as a medical reader. Inspect its actual complete report, not just a priority summary.
-
-The remaining structural gaps addressed here are a shared clinical vocabulary, complete
-finding dispositions, publication-label numbering, early physical production assumptions,
-flowchart axis exemptions and percentage denominator-basis checks.
 
 ## One clinical vocabulary in the existing S07 plan
 

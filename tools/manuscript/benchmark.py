@@ -42,6 +42,8 @@ def main():
             if not args.review: raise ValueError("Supply actual executor review findings with --review")
             if args.final and args.layer != "journal": raise ValueError("--final is journal upload acceptance only")
             row = json.loads(args.review.read_text(encoding="utf-8"))
+            row["acceptance_version"] = 2
+            row = benchmark.bind_display_findings(project, row, args.layer, args.final)
             row.update(inputs=benchmark.acceptance_inputs(project, args.layer, final=args.final,report=row), final_outputs=args.final)
             destination = project / benchmark.acceptance_rel(args.layer, args.final); guard_outputs(project, [destination])
             # Validate in memory; failure cannot overwrite a prior acceptance receipt.

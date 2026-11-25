@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.30.0"
+version = "1.31.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 
@@ -226,7 +226,7 @@ check = "source_record_spotcheck"
 id = "S06_protocol_final"
 title = "Refine protocol from findings + publishability go/no-go #2"
 card = "stages/S06_protocol_final.md"
-outputs = ["01_protocol/protocol_final.md", "01_protocol/protocol_diff.md", "01_protocol/analysis_contract.json", "01_protocol/study_facts.json", "01_protocol/writing_readiness.json"]
+outputs = ["01_protocol/protocol_final.md", "01_protocol/analysis_contract.json", "01_protocol/study_facts.json", "01_protocol/writing_readiness.json"]
 [[stage.gate]]
 check = "outputs_exist"
 [[stage.gate]]
@@ -374,7 +374,7 @@ check = "display_prototypes_reviewed"
 id = "S11_figures"
 title = "Render figures + deterministic QC + visual verification loop"
 card = "stages/S11_figures.md"
-outputs = ["05_figures/manifest.json", "05_figures/qc/qc_report.json", "05_figures/moved_to_legend.md"]
+outputs = ["05_figures/manifest.json", "05_figures/qc/qc_report.json"]
 [[stage.gate]]
 check = "outputs_exist"
 [[stage.gate]]
@@ -822,7 +822,7 @@ since = "1.24.0"
 id = "S22_polish"
 title = "Journal adaptation of accepted medical prose, fact-preserving"
 card = "stages/S22_polish.md"
-outputs = ["08_submission/integration/polish_report.json", "08_submission/integration/polish_log.md"]
+outputs = ["08_submission/integration/polish_report.json"]
 [[stage.gate]]
 check = "discussion_ready"
 path = "08_submission/integration/full_manuscript.md"
@@ -1086,6 +1086,8 @@ final = true
 # ------------------------------------------------------------------------------
 [freeform]
 globs = [
+  "01_protocol/protocol_diff.md", # historical source; no new duplicate log required
+  "05_figures/moved_to_legend.md", # preserve existing optional migration notes
   "06_refs/views/*.json",
   "01_protocol/*_dictionary.csv",
   "01_protocol/dictionary_rules.json",

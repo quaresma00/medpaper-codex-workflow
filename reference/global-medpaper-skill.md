@@ -21,7 +21,9 @@ engine and preserves project data, author edits, stage history and completed-gat
 Changed installed engine files require focused maintenance, not a study-side bypass.
 
 Read the selected workspace's `AGENTS.md` once. Run its `.venv/Scripts/python.exe tools/wf.py status`, then `tools/wf.py card`. After compaction use `wf handoff`. Finish unblocked stages;
-checkpoints are quality gates, not turn boundaries. Read only topic guidance needed now.
+checkpoints are quality gates, not turn boundaries. Read only topic guidance needed now. `wf advance` runs its gates; a separate `wf check`
+
+is for diagnosing failures, not a required duplicate before every advance.
 For slow operations use `wf timings` to inspect actual recorded execution without rerunning it.
 
 Codex owns execution through its available tools. Invoke a real independent Codex subagent

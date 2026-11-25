@@ -92,7 +92,6 @@ these same acquired sources and extend only genuinely missing method/display evi
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "local analysis plan fixed; primary model=<y>; data route=<z>"
 ```
 

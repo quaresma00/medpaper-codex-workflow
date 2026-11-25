@@ -52,6 +52,6 @@ unstated. Apply those caps to the derived plan at S22 before Word production, no
 - `08_submission/integration/journal_workspace.json`
 
 ## Close
-Run `tools/wf.py check` (or the active scoped revision check). Fix actual failures before
-`tools/wf.py advance --note "<actual completed work>"`. Stages are not turn boundaries.
+Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
+Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
 Review stages still require the real author statement; generic continuation is not approval.

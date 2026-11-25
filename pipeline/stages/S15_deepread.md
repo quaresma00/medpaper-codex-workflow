@@ -80,6 +80,5 @@ There is no fixed deep-read quantity; substantive coverage, source identity and 
 
 ## Close
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "<n> deep reads: <citekeys>; changed my view on: <...>"
 ```

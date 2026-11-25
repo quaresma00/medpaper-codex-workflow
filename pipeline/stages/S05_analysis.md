@@ -101,7 +101,6 @@ Do not infer unexported complementary counts later or replay old analysis solely
 When required analysis and validity questions are resolved, and no identified material task
 remains (not a claim that every possible future analysis would agree):
 ```
-.\.venv\Scripts\python.exe tools/wf.py check
 .\.venv\Scripts\python.exe tools/wf.py advance --note "primary result: <effect, CI, p>; K result files; open: <...>"
 ```
 Later scientific corrections use scoped `tools/rework.py` owner rules; do not replay the

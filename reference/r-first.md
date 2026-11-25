@@ -207,3 +207,8 @@ This uses patchwork for standalone upper-left A/B tags. Declare the same letters
 titles. A facet can be a panel, but it still needs independent tag placement in the actual
 SVG and medical/visual inspection; reading the code or recognizing R style is not acceptance.
 
+
+For a justified Matplotlib exception, use the installed Tavotto skill's desktop handoff
+on the source script after visual QA. Success requires `ok: true`, `parameterizable: true`,
+`launch: "desktop"`; report a structured failure without substituting a browser. Use the
+MCP canvas only when explicitly requested. R figures never require Tavotto conversion.
