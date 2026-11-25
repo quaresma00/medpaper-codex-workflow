@@ -131,7 +131,9 @@ references each own their topic; this policy contains no historical supersession
   method/result/display review for SCIE Original-article suitability and further-analysis value.
   Show REVISE/NO_GO or low-yield barriers to the user immediately. Do not pursue speculative
   analysis or another article type silently. Correct true owners in scope; unchanged scientific
-  review is reused, changed inputs receive focused independent delta reading. S18 later reads
+  review is reused; scientific changes receive focused independent delta reading. After an
+  independent scientific GO, ordinary presentation findings close through checked scoped
+  corrections and `early_review.py resolve`, preserving the original report. S18 later reads
   the completed manuscript without repeating unchanged statistical validation.
 - S18 gives the complete manuscript, supplement, tables and actual figures to exactly one
   independent read-only subagent; supply its current S12 scientific report so it can reuse

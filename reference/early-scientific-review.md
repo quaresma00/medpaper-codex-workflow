@@ -20,6 +20,15 @@ is the designated report under `.wf/review_inbox/`. If it cannot write, persist 
 returned report verbatim there. A reviewer identity in JSON records real delegation; it cannot
 prove a tool call or replace actual independence. Never invent a successful review.
 
+New records name their dependency contract in `input_schema`. When approved result sources
+and bundled producer receipts declare complete provenance, the handoff follows those results,
+their actual producer scripts, declared helpers/configuration and upstream results. Unused
+exploratory scripts do not by themselves commission another scientific review. Missing source
+declarations conservatively retain the directory-wide contract; existing records keep their
+original contract. Do not erase or relabel an existing review to narrow its scope. Patient-level
+data are not added to the review reading list: their real acquisition/replay checks still run
+under the existing data rules, and result receipts/acquisition evidence remain bound.
+
 Required prose sections are `Methods and validity`, `Results and uncertainty`, `Figures and
 tables`, `Original article suitability`, `Further analysis value`, `Required revisions`.
 Ask whether the data/model/clinical question support the claims, uncertainty is honest,
@@ -35,6 +44,11 @@ In one fenced JSON object retain `early_review_version:1`, exact `review_id`, ex
 `marginal_analysis_value:material|low|none`. Inventory every actionable observation using the
 existing `[finding:ID]`, `findings`, `finding_inventory_complete:true` and `section_verdicts`
 format (section, actual locator, issue text, category and affects_science). No invented PASS.
+Distinguish the scientific verdict from ordinary presentation corrections. A scientifically
+supported paper can receive GO with located `objective` findings explicitly marked
+`affects_science:false` (for example, an unexplained existing legend label). Those findings
+still block further writing until genuinely corrected. Numbers, grouping, conclusion strength
+and any finding affecting science cannot accompany GO, even if someone marks them cosmetic.
 
 ```powershell
 .\.venv\Scripts\python.exe tools/early_review.py attach --report <actual-complete-report.md>
@@ -43,8 +57,9 @@ format (section, actual locator, issue text, category and affects_science). No i
 
 ## What happens to its opinion
 
-Show the author the verdict, main reasons and actual report path immediately. A GO supports
-writing; it does not mean journal acceptance. REVISE blocks expansion until true-source fixes
+Show the author the verdict, main reasons and actual report path immediately. A GO with its
+ordinary presentation findings resolved supports writing; it does not mean journal acceptance.
+REVISE blocks expansion until true-source fixes
 and actual necessary independent revalidation. NO_GO, inability to support an Original article,
 or a remaining route with negligible decision value calls for a candid author pivot/stop
 discussion now. Do not keep adding analyses solely to consume a workflow stage or avoid a stop.
@@ -57,6 +72,33 @@ delta plus unchanged context to a real reviewer; focus revalidation on what actu
 If inputs and actual report are unchanged, `start` reuses the existing record rather than
 commissioning another agent. Container timestamp changes alone are not a scientific change;
 proven presentation amendments can use the existing meaning-preserving dependency path.
+
+For an unchanged scientific GO, close an ordinary label/legend/wording correction through
+the usual scoped `rework.py` batch first. Then use the completed round to resolve the reading
+inputs without requesting a new independent report:
+
+```powershell
+.\.venv\Scripts\python.exe tools/early_review.py resolve --revision-round R001 --resolution <actual-resolution.json>
+```
+
+The resolution JSON contains `findings`, keyed by the report's still-pending objective IDs.
+Each entry supplies `status:"fixed"`, a concrete `reason`, and actual corrected `files`.
+It may also supply the existing `meaning_review` object (or use the one already saved with
+the completed rework round): exact `files` and `baseline` hash mappings, verdict
+`UNCHANGED_SCIENCE`, and concrete readings of `population_comparison`, `endpoints_time_units`,
+`direction_negation_uncertainty`, `methods_claims` and `rendered_displays`. This is a record
+of actual executor reading, not a generated waiver. Pure content-equivalent formatting does
+not need another semantic description. The tool requires the real closed checks and changed
+file receipts, preserves the independent report, and retains each corrected version's lineage.
+With no pending objective findings, `--resolution` can be omitted if the closed rework already
+contains any necessary meaning review. Subsequent ordinary corrections can use the same path.
+
+Changed scientific dependencies, numbers, negation/design claims or unproven clinical meaning
+still require true-source work and independent delta reading. A changed workbook's cell values,
+units or formats do not become a proven cosmetic edit merely because the count of digits agrees.
+`resolve` never upgrades REVISE/NO_GO, supplies a missing independent review, or weakens a legacy
+review contract. If the reviewer intended only presentation work but issued REVISE, obtain its
+genuine corrected opinion through reconsideration rather than reinterpret it yourself.
 
 If an actual reviewer misread an already-present definition/result, use
 `early_review.py start --reconsider --why "<specific disputed reading or clarification>"`

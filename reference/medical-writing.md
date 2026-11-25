@@ -44,13 +44,44 @@ stored in existing build_receipts.json; there is no duplicate pre-edit manuscrip
 for every section. Check with `section_writing.py check --section methods`.
 
 The wording pass protects reported numbers, P-value operators, citations, display references
-and basic design/negation signals. It cannot prove medical meaning or catch every reversal
+and basic design/direction/negation signals. It cannot prove medical meaning or catch every reversal
 of scope. Read back that meaning, including who each number describes. A changed value or
 actual scientific correction uses the existing source-owned revision rather than resetting
 the wording baseline to pass. An unfinished pass keeps its original baseline on resume;
 `--scientific-reset` is available only within an actual scientific revision affecting it.
 Keep only the necessary scientific `--source` dependencies, so unrelated changes do not
 invalidate every section.
+
+A negative-word count is a warning about meaning, not meaning itself. For example, “No
+participants had missing age data” may be rewritten as “Age data were complete for every
+participant” **only if the real sources support that same claim**. Keep the current section
+pass and its original baseline; do not create a scientific revision solely to clear this
+wording warning. For this narrow case, add `wording_equivalence` to the same review JSON:
+
+- `baseline_sha256` and `current_sha256`: the actual versions shown by the section `check`.
+- `verdict: UNCHANGED_SCIENCE`: the executor's actual conclusion after reading, never generated
+  from matching numbers or a tool exit code.
+- `passages`: every changed paragraph block, in document order. Each contains exact `before`
+  and `after` text, `medical_meaning`, `direction_negation_uncertainty`, and `source_readback`.
+  The last field contains `path` (one declared scientific source), its exact supporting `quote`
+  and the executor's `interpretation`. Adjacent edited paragraphs form one block separated
+  by blank lines. Explain the population/scope and any uncertainty, not just “equivalent”.
+
+The original paragraphs are fingerprinted at `begin`, so invented pre-edit quotations,
+omitted changes and stale assessments cannot substitute for the real draft. Only the local
+assessed passages are retained in the existing receipt; no duplicate manuscript is created.
+Numbers, P-value operators, citations, display references, core design and explicit
+opposing direction changes still cannot change under this route. A recognized directional
+word becoming a valid synonym, such as “higher risk” to “greater risk”, is not itself proof
+of a scientific change; the actual medical read-back must still confirm its meaning.
+Merely adding/removing negation from an
+otherwise identical proposition is rejected. A real reversal or uncertainty about equivalence
+requires source-owned correction, not an `UNCHANGED_SCIENCE` assertion. These checks validate
+bindings and obvious contradictions; medical equivalence remains the executor's reading,
+not a semantic theorem. This local pre-acceptance route does not override post-freeze
+scientific approval or its separate checks. Old unfinished passes without paragraph
+fingerprints keep their existing protection; restore their actual baseline before beginning
+a new local pass instead of reconstructing evidence retrospectively.
 
 At S17, check **cohesion** across accepted sections: objective-to-method-to-result alignment,
 terminology, abbreviations, duplicate sentences, transitions and consistent certainty. Edit

@@ -130,15 +130,8 @@ class Receipts:
             if report.is_file():
                 row = json.loads(report.read_text(encoding="utf-8"))
                 patterns.extend(row.get("inputs", {}))
-                for finding in row.get("display_findings", {}).values():
-                    if finding.get("reuse"):
-                        ref = finding["reuse"]
-                        patterns.append(ref["path"])
-                        original = json.loads((self.project / ref["path"]).read_text(encoding="utf-8"))
-                        production = ref["path"] == "01_protocol/display_review.json"
-                        prior = original.get("final_reviews" if production else "display_findings", {}).get(ref.get("id"), {})
-                        if prior.get("rendered_preview"): patterns.append(prior["rendered_preview"])
-                        patterns.extend(prior.get("source_hashes", {}))
+                from .benchmark import display_reference_inputs
+                patterns.extend(display_reference_inputs(self.project, row.get("display_findings", {})))
                 from .medicalstyle import display_language_inputs
                 patterns.extend(display_language_inputs(self.project, layer, final, row))
         # Ctx redirects these scientific defaults to the current journal's derived layer.

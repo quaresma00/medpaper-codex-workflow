@@ -20,8 +20,9 @@ leave dependants pending. Continue unblocked work through stage boundaries.
 Reuse source-bound findings rather than rewrite proof of unchanged work. Pure checks may
 reuse exact content/rule/configuration/decision identities for 24 hours; hits never extend
 freshness. Live-source, approval and freeze checks remain separate. Acquisition still hashes
-the complete accessible raw universe; unchanged byte/rule-bound counts and joins reuse actual
-prior computations. Analysis verification hashes shared producer inputs once per invocation.
+the complete accessible raw universe and recounts actual rows/joins on every invocation.
+Only within that invocation are duplicate observations reused; editable disk count caches
+are never evidence. Analysis verification hashes shared producer inputs once per invocation.
 Never substitute timestamps alone for content identity or skip needed scientific checks.
 
 Freeze content before expensive output. After two full builds identify cascading changes and

@@ -94,8 +94,11 @@ supplementary legends into the main manuscript if the journal requires separatio
 ## Incremental checks and final Word chain
 
 An unrelated layout/administrative/meaning-preserving revision does not reacquire/replay
-analysis. Scoped revision proofs avoid unrelated data gates. Explicit full acquisition gates
-still hash current raw bytes, while reusing exact content/rule-bound counts and join comparisons. The unchanged scientific sources still bind
+analysis. Early corrections traverse existing consumers and explicit source roots, never
+an unwritten future Abstract/manuscript as a bridge to unrelated checks. Scoped revision
+proofs avoid unrelated data gates. Explicit full acquisition gates
+still hash current raw bytes and recompute actual counts and joins, with deduplication only
+within the current invocation. Persistent count caches cannot attest data. The unchanged scientific sources still bind
 to writing/science freezes; unplanned raw/manifest drift blocks the round. A real scientific
 input/result change requires its original integrity checks. Exact round check proofs can
 be reused for 24 hours only with unchanged files/rules/configuration/decisions/evidence.

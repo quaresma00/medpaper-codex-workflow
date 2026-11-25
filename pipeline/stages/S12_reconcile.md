@@ -28,20 +28,30 @@ Attach its complete report with `tools/early_review.py attach --report <actual-r
 It judges `original_article` with GO/REVISE/NO_GO and the marginal value of more analysis.
 Show its practical opinion and exact report path to the author promptly.
 
-- GO permits writing; it means plausible publication, not promised acceptance.
+- GO permits writing after any located ordinary presentation findings are resolved; it means
+  plausible publication, not promised acceptance. A genuine scientific GO can include a label
+  explanation/wording fix marked non-scientific by the independent reviewer. Close the actual
+  scoped correction and use `early_review.py resolve --revision-round Rxxx` with its finding
+  resolutions and any necessary hash-bound meaning review; preserve the original report.
 - REVISE: report exact barriers, fix true sources in scope and obtain actual focused
   scientific revalidation where material inputs changed.
 - NO_GO or no useful analytical route: tell the author now. Explain whether validity,
   Original-article scope or publication fit is the barrier, stop unproductive expansion,
   and wait for a pivot/stop decision. Do not hide this until a full paper is drafted.
 
-Unchanged versions reuse the real review. S18 later reads the complete medical argument and
-expression; it does not repeat this science audit without new evidence.
+Unchanged versions reuse the real review. Complete declared result provenance narrows new
+review dependencies to approved results, actual producers and their declared helpers/inputs;
+missing declarations and historical records retain their conservative original scope. Unrelated
+experiments are not an automatic repeat audit. Scientific changes still require a real focused
+independent reading. S18 later reads the complete medical argument and expression; it does not
+repeat this science audit without new evidence.
 
 ## Outputs and close
 
 - `07_manuscript/reconciliation.md`
 - `.wf/early_review.json` and the designated independent report (backstage controls)
 
-Run `tools/wf.py check`; source/provenance failures and a non-GO early verdict stay blocking.
-Advance after actual current findings support GO, without replaying the completed stage tail.
+Use `tools/wf.py check` to diagnose a failure; `wf advance` runs the gates when ready.
+Source/provenance failures, a non-GO verdict and unresolved objective presentation findings
+stay blocking. Advance after the current sources support GO and scoped corrections are closed,
+without replaying the completed stage tail or repeating a just-passed check unconditionally.

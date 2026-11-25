@@ -424,6 +424,72 @@ def display_source(project, entry, layer, final):
     raise ValueError(f"{entry['id']}: actual render or explicit preproduction preview/source_file required; no guessed role source")
 
 
+class _DisplayReadings:
+    """One operation's file reads; never retain fingerprints across invocations."""
+    def __init__(self, project):
+        self.project = project
+        self.records, self.digests = {}, {}
+
+    def record(self, rel):
+        if rel not in self.records:
+            self.records[rel] = load(self.project, rel)
+        return self.records[rel]
+
+    def digest(self, rel):
+        if rel not in self.digests:
+            self.digests[rel] = _sha256(_safe_path(self.project, rel)[1])
+        return self.digests[rel]
+
+
+def display_reference(project, ref, default_id, readings=None):
+    """Resolve exactly the same safe reference for validation and gate dependencies."""
+    allowed = {"01_protocol/display_review.json", acceptance_rel("science"),
+               acceptance_rel("journal"), acceptance_rel("journal", True)}
+    if not isinstance(ref, dict) or ref.get("path") not in allowed:
+        raise ValueError(f"{default_id}: reuse must name an existing production/executor reading")
+    readings = readings or _DisplayReadings(project)
+    origin = readings.record(ref["path"])
+    production = ref["path"] == "01_protocol/display_review.json"
+    old = origin.get("final_reviews" if production else "display_findings", {}).get(ref.get("id", default_id), {})
+    stamp = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
+    if not old or old.get("reuse") or ref.get("finding_sha256") != stamp:
+        raise ValueError(f"{default_id}: changed/missing/chained display reading; cite the original concrete finding")
+    return origin, old, production
+
+
+def _resolve_display(project, entry, ref, layer, final, readings):
+    import copy
+    origin, old, production = display_reference(project, ref, entry["id"], readings)
+    current = display_source(project, entry, layer, final)
+    old_digest = old.get("sha256") if production else origin.get("inputs", {}).get(old.get("reviewed_file"))
+    if readings.digest(current) != old_digest or old.get("contract_hash") != contract_hash(entry):
+        raise ValueError(f"{entry['id']}: display bytes/clinical contract changed; inspect this display again")
+    sources = {r: readings.digest(r) for r in entry.get("source_results", [])}
+    if old.get("source_hashes") != sources:
+        raise ValueError(f"{entry['id']}: result sources changed or were not bound by the original display reading")
+    if production:
+        preview = old.get("rendered_preview", "")
+        if (old.get("verdict") != "PASS" or not preview
+                or readings.digest(preview) != old.get("rendered_sha256")):
+            raise ValueError(f"{entry['id']}: original production render/review is stale")
+    expanded = copy.deepcopy(old)
+    expanded.update(reviewed_file=current, observation=old.get("observation", old.get("reader_explanation", "")))
+    return expanded
+
+
+def display_reference_inputs(project, findings):
+    readings = _DisplayReadings(project)
+    dependencies = set()
+    for key, finding in findings.items():
+        ref = finding.get("reuse")
+        if not ref: continue
+        _, old, _ = display_reference(project, ref, key, readings)
+        dependencies.add(ref["path"])
+        if old.get("rendered_preview"): dependencies.add(old["rendered_preview"])
+        dependencies.update(old.get("source_hashes", {}))
+    return dependencies
+
+
 def resolve_display_findings(project, report, layer="science", final=False):
     """Reference an actual prior reading of identical display bytes and meaning.
 
@@ -432,42 +498,18 @@ def resolve_display_findings(project, report, layer="science", final=False):
     """
     import copy
     resolved = copy.deepcopy(report)
+    readings = _DisplayReadings(project)
     plan = load(project, "01_protocol/artifact_plan.json" if layer == "science" else "08_submission/integration/artifact_plan.json")
     for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
         for entry in plan.get(group, []):
             row = report.get("display_findings", {}).get(entry["id"], {})
             ref = row.get("reuse")
             if not ref: continue
-            allowed = {"01_protocol/display_review.json", acceptance_rel("science"),
-                       acceptance_rel("journal"), acceptance_rel("journal", True)}
-            if not isinstance(ref, dict) or ref.get("path") not in allowed:
-                raise ValueError(f"{entry['id']}: reuse must name an existing production/executor reading")
-            origin = load(project, ref["path"])
-            production = ref["path"] == "01_protocol/display_review.json"
-            old = origin.get("final_reviews" if production else "display_findings", {}).get(ref.get("id", entry["id"]), {})
-            stamp = hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()
-            if not old or old.get("reuse") or ref.get("finding_sha256") != stamp:
-                raise ValueError(f"{entry['id']}: changed/missing/chained display reading; cite the original concrete finding")
-            current = display_source(project, entry, layer, final)
-            digest = _sha256(_safe_path(project, current)[1])
-            old_digest = old.get("sha256") if production else origin.get("inputs", {}).get(old.get("reviewed_file"))
-            if digest != old_digest or old.get("contract_hash") != contract_hash(entry):
-                raise ValueError(f"{entry['id']}: display bytes/clinical contract changed; inspect this display again")
-            sources = {r: _sha256(_safe_path(project, r)[1]) for r in entry.get("source_results", [])}
-            if old.get("source_hashes") != sources:
-                raise ValueError(f"{entry['id']}: result sources changed or were not bound by the original display reading")
-            if production:
-                preview = old.get("rendered_preview", "")
-                if (old.get("verdict") != "PASS" or not preview
-                        or _sha256(_safe_path(project, preview)[1]) != old.get("rendered_sha256")):
-                    raise ValueError(f"{entry['id']}: original production render/review is stale")
-            expanded = copy.deepcopy(old)
-            expanded.update(reviewed_file=current, observation=old.get("observation", old.get("reader_explanation", "")))
-            resolved.setdefault("display_findings", {})[entry["id"]] = expanded
+            resolved.setdefault("display_findings", {})[entry["id"]] = _resolve_display(project, entry, ref, layer, final, readings)
     return resolved
 
 
-def acceptance_files(project, layer="science", *, final=False):
+def acceptance_files(project, layer="science", *, final=False, legacy_v2=False):
     from .readiness import reader_inputs
     if layer == "science": files = set(reader_inputs(project)) | {SCIENCE}
     else:
@@ -485,14 +527,16 @@ def acceptance_files(project, layer="science", *, final=False):
                 if not item.get("upload", True): continue
                 files.update(item.get("source_files", []))
                 files.update(item[key] for key in ("source", "build_entrypoint") if item.get(key))
-                files.update(rel for rel in project_inputs(project, receipts.get(item.get("file"), {})) if rel.startswith(folder + "/"))
+                files.update(rel for rel in project_inputs(project, receipts.get(item.get("file"), {}))
+                             if not legacy_v2 or rel.startswith(folder + "/"))
         files.add("08_submission/integration/artifact_plan.json")
         for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
             for entry in load(project, "08_submission/integration/artifact_plan.json").get(group, []):
                 files.add(display_source(project, entry, layer, final))
         if final:
             manifest = load(project, "08_submission/bundle/manifest.json")
-            files.add("08_submission/bundle/manifest.json"); files.update(item["file"] for item in manifest["items"])
+            files.add("08_submission/bundle/manifest.json")
+            files.update(item["file"] for item in manifest["items"] if legacy_v2 or item.get("upload", True))
     files.update({"06_refs/library.json", "06_refs/refs.bib"})
     files.update(row["fulltext"] for row in dossier(project, layer)["comparators"])
     folder = "07_manuscript" if layer == "science" else "08_submission/integration"
@@ -505,7 +549,11 @@ def acceptance_files(project, layer="science", *, final=False):
 
 
 def acceptance_inputs(project, layer="science", *, final=False, report=None, legacy=False):
-    files = acceptance_files(project, layer, final=final)
+    if report is None and (project/acceptance_rel(layer,final)).is_file():
+        report=load(project,acceptance_rel(layer,final))
+    # Existing v1.31 receipts retain their actual dependency scheme until a new
+    # executor acceptance is created; upgrading cannot silently rebase a reading.
+    files = acceptance_files(project, layer, final=final, legacy_v2=bool(report and report.get("acceptance_version") == 2))
     if legacy:
         # Verify an existing pre-1.31 receipt against exactly its historic inputs.
         # Never rewrite or upgrade that receipt merely because the engine changed.
@@ -525,8 +573,6 @@ def acceptance_inputs(project, layer="science", *, final=False, report=None, leg
         files.update({"06_refs/library.json", "06_refs/refs.bib"})
         files.update(row["fulltext"] for row in dossier(project, layer)["comparators"])
     result={rel: _sha256(_safe_path(project, rel)[1]) for rel in sorted(files)}
-    if report is None and (project/acceptance_rel(layer,final)).is_file():
-        report=load(project,acceptance_rel(layer,final))
     if report and final:
         from .medicalstyle import layout_inputs
         result.update(layout_inputs(project,report))
@@ -541,40 +587,62 @@ def bind_display_findings(project, report, layer="science", final=False):
     report = copy.deepcopy(report)
     plan = load(project, "01_protocol/artifact_plan.json" if layer == "science" else "08_submission/integration/artifact_plan.json")
     findings = report.setdefault("display_findings", {})
+    readings = _DisplayReadings(project)
     candidates = ["01_protocol/display_review.json", acceptance_rel("science"), acceptance_rel("journal")]
     # Do not create a self-reference that overwriting this receipt would invalidate.
     candidates = [rel for rel in candidates if rel != acceptance_rel(layer, final) and (project / rel).is_file()]
+    if all(entry["id"] in findings for group in ("main_figures", "main_tables", "supp_figures", "supp_tables")
+           for entry in plan.get(group, [])):
+        candidates = []  # Fresh complete readings do not depend on optional old reports.
+    # Index recorded fingerprints once, then inspect only actual matching readings.
+    # The live bytes and preview are still verified before a reference is accepted.
+    index = {}
+    def signature(digest, contract, sources):
+        return json.dumps([digest, contract, sources], sort_keys=True)
+    for path in candidates:
+        try:
+            origin = readings.record(path)
+        except (OSError, ValueError):
+            continue  # An unreadable optional candidate cannot supply a reading.
+        if not isinstance(origin, dict): continue
+        production = path == "01_protocol/display_review.json"
+        rows = origin.get("final_reviews" if production else "display_findings", {})
+        if not isinstance(rows, dict): continue
+        for old_key, old in rows.items():
+            if not isinstance(old, dict): continue
+            if old.get("reuse"): continue
+            digest = old.get("sha256") if production else origin.get("inputs", {}).get(old.get("reviewed_file"))
+            fingerprint = signature(digest, old.get("contract_hash"), old.get("source_hashes"))
+            ref = {"path": path, "id": old_key, "finding_sha256": hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()}
+            index.setdefault(fingerprint, []).append(ref)
     for group in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
         for entry in plan.get(group, []):
             key = entry["id"]
             if key in findings:
                 if not findings[key].get("reuse"):
-                    findings[key].setdefault("source_hashes", {r: _sha256(_safe_path(project, r)[1]) for r in entry.get("source_results", [])})
+                    findings[key].setdefault("source_hashes", {r: readings.digest(r) for r in entry.get("source_results", [])})
                 continue
-            for path in candidates:
-                origin = load(project, path)
-                rows = origin.get("final_reviews" if path == "01_protocol/display_review.json" else "display_findings", {})
-                for old_key, old in rows.items():
-                    if old.get("reuse"): continue
-                    ref = {"path": path, "id": old_key, "finding_sha256": hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest()}
-                    candidate = {"display_findings": {key: {"reuse": ref}}}
-                    try:
-                        expanded = resolve_display_findings(project, candidate, layer, final)
-                        row = expanded["display_findings"][key]
-                        from .medicalstyle import FIELDS
-                        checks = row.get("medical_checks", {})
-                        wording = row.get("visible_wording", {})
-                        kind = "table" if "tables" in group else "figure"
-                        if (not substantive(row.get("observation"))
-                                or any(not substantive(checks.get(field)) for field in FIELDS[kind])
-                                or not wording.get("quote") or not wording.get("locator")
-                                or not substantive(wording.get("clinical_reading"))):
-                            continue
-                    except (OSError, ValueError, KeyError, TypeError):
+            try:
+                fingerprint = signature(readings.digest(display_source(project, entry, layer, final)), contract_hash(entry),
+                                        {r: readings.digest(r) for r in entry.get("source_results", [])})
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # Missing evidence cannot generate an observation.
+            for ref in index.get(fingerprint, []):
+                try:
+                    row = _resolve_display(project, entry, ref, layer, final, readings)
+                    from .medicalstyle import FIELDS
+                    checks = row.get("medical_checks", {})
+                    wording = row.get("visible_wording", {})
+                    kind = "table" if "tables" in group else "figure"
+                    if (not substantive(row.get("observation"))
+                            or any(not substantive(checks.get(field)) for field in FIELDS[kind])
+                            or not wording.get("quote") or not wording.get("locator")
+                            or not substantive(wording.get("clinical_reading"))):
                         continue
-                    findings[key] = {"reuse": ref}
-                    break
-                if key in findings: break
+                except (OSError, ValueError, KeyError, TypeError):
+                    continue
+                findings[key] = {"reuse": ref}
+                break
     return report
 
 

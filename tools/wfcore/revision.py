@@ -255,10 +255,12 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
     elif not narrative_notes:
         revision.pop("discussion_notes_guard", None)
     validity_sources = [r for r in sources if not (narrative_notes and r == "03_analysis/notes.md")]
+    early_checkpoint = revision["review_stage"] in {"S07_artifacts", "S08_methods", "S10_tables", "S11_figures", "S12_reconcile"}
     rebuild = set()
     for item in revision["items"]:
         rebuild.update(closure(project, item["affected_sources"], change_type=item["change_type"],
-                               baseline_documents=revision.get("baseline_documents"), extra_edges=revision.get("dependency_edges")))
+                               baseline_documents=revision.get("baseline_documents"), extra_edges=revision.get("dependency_edges"),
+                               materialized_only=early_checkpoint))
     journal_change = any(i["kind"] in {"journal", "journal-switch"} for i in revision["items"])
     if journal_change:
         # Choosing a different journal legitimately affects its whole derived package,
@@ -301,7 +303,6 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
             stages.add("S12_reconcile")
     stages.discard(revision["review_stage"])
     stages.update(revision.get("extra_validation_stages", []))
-    early_checkpoint = revision["review_stage"] in {"S07_artifacts", "S08_methods", "S10_tables", "S11_figures", "S12_reconcile"}
     if early_checkpoint:
         # Early scientific corrections cannot demand a not-yet-written manuscript
         # or construct future publication assets just because they are consumers.

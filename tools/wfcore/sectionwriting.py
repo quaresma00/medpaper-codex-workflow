@@ -5,7 +5,9 @@ the existing build receipts and never stores a duplicate draft or a report per s
 """
 from __future__ import annotations
 
+import hashlib
 import re
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import buildproof
@@ -14,6 +16,7 @@ from .readiness import atomic_json
 from .state import State, version_tuple
 
 TOOL = "section_medical_polish"
+NEGATION = re.compile(r"\b(?:not|no|never|neither|without|cannot|unable)\b", re.I)
 SECTIONS = {"methods": "S08_methods", "supplementary_methods": "S08_methods",
             "results": "S09_results", "introduction": "S14_introduction",
             "discussion": "S16_discussion", "abstract": "S17_assemble"}
@@ -48,12 +51,49 @@ def facts(text):
     numbers = sorted(re.findall(r"(?<![\w.])[-+−]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?", number_text))
     pvalues = sorted(re.sub(r"\s+", "", p).casefold().replace("≤", "<=").replace("≥", ">=")
                      for p in re.findall(r"\b[Pp]\s*[<>=≤≥]\s*(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][-+]?\d+)?", body))
-    negative = re.findall(r"\b(?:not|no|never|neither|without|cannot|unable)\b", body.casefold().replace("can't", "cannot"))
+    negative = NEGATION.findall(body.casefold().replace("can't", "cannot"))
     negation = {"markers":len(negative)}
     design = sorted({token.replace("randomised","randomized") for token in re.findall(
         r"\b(?:retrospective|prospective|observational|non-randomi[sz]ed|randomi[sz]ed|cross-sectional|case-control|post-hoc|exploratory|prespecified)\b", body.casefold())})
+    direction_map = {"higher":"up", "increased":"up", "elevated":"up",
+                     "lower":"down", "decreased":"down", "reduced":"down"}
+    direction = sorted(direction_map[word] for word in re.findall(
+        r"\b(?:higher|increased|elevated|lower|decreased|reduced)\b", body.casefold()))
     return {"numbers": numbers, "pvalues": pvalues, "citekeys": citations, "artifacts": artifacts,
-            "negation": negation, "design": design}
+            "negation": negation, "design": design, "direction": direction}
+
+
+def _paragraphs(text):
+    return [part.strip() for part in re.split(r"\n\s*\n", text.replace("\r\n", "\n")) if part.strip()]
+
+
+def _fingerprints(text):
+    return [hashlib.sha256(part.encode("utf-8")).hexdigest().upper() for part in _paragraphs(text)]
+
+
+def _protected_changes(before, after):
+    # The lexicon can detect opposing substitutions, not define every valid synonym.
+    # Losing a recognized word (e.g. higher -> greater) is not proof of reversed science.
+    old_direction = before.get("direction", [])
+    new_direction = after.get("direction", [])
+    up_delta = new_direction.count("up") - old_direction.count("up")
+    down_delta = new_direction.count("down") - old_direction.count("down")
+    return [name for name, value in after.items() if value != before.get(name)
+            and (name != "direction" or up_delta * down_delta < 0)]
+
+
+def _changes(text, params):
+    # Historic unfinished receipts keep their original checks, not a reconstructed baseline.
+    return _protected_changes(params.get("facts_before", {}), facts(text))
+
+
+def comparison(project, section):
+    project = Path(project).resolve(); rel = section_path(section); path = _safe_path(project, rel)[1]
+    row = buildproof.load(project).get(rel, {}); params = row.get("parameters", {})
+    if row.get("tool") != TOOL or not path.is_file(): return None
+    return {"baseline_sha256": params.get("original_sha256"), "current_sha256": _sha256(path),
+            "protected_changes": _changes(path.read_text(encoding="utf-8"), params),
+            "local_equivalence_available": bool(params.get("paragraph_sha256"))}
 
 
 def _source_paths(project, sources):
@@ -86,14 +126,64 @@ def begin(project, section, sources, *, scientific_reset=False):
             raise ValueError("Reset an unfinished baseline only inside the section's actual scientific revision")
     source_paths=_source_paths(project,sources)
     if path in source_paths: raise ValueError("The section is the output; declare its actual factual reading sources")
-    parameters={"schema":1,"status":"editing","original_sha256":_sha256(path),"facts_before":facts(text)}
+    parameters={"schema":2,"status":"editing","original_sha256":_sha256(path),"facts_before":facts(text),
+                "paragraph_sha256":_fingerprints(text)}
     buildproof.record(project,path,[*source_paths,Path(__file__)],entrypoints=source_paths,tool=TOOL,parameters=parameters)
     return {"section":rel,"status":"editing"}
 
 
 def _specific(value):
+    if not isinstance(value, str): return False
     value=str(value or "").strip()
     return bool(re.search(r"[A-Za-z\u4e00-\u9fff]",value)) and not re.fullmatch(r"(?:ok|pass|todo|pending|checked|reviewed|passed|no changes|all correct)[.! ]*",value,re.I)
+
+
+def _equivalent_wording(project, path, row, review, text):
+    """Bind an executor's local equivalence judgment; never infer semantic acceptance."""
+    params = row["parameters"]; assessment = review.get("wording_equivalence")
+    if not isinstance(assessment, dict) or not params.get("paragraph_sha256"):
+        raise ValueError("Medical wording changed protected content: negation. Supply actual source-bound "
+                         "wording_equivalence for an equivalent rephrasing; otherwise restore the passage "
+                         "or route a scientific correction. Historic baselines cannot be reconstructed.")
+    if (assessment.get("baseline_sha256") != params["original_sha256"]
+            or assessment.get("current_sha256") != _sha256(path)):
+        raise ValueError("Wording equivalence is stale or is not bound to the actual before/after section")
+    if assessment.get("verdict") != "UNCHANGED_SCIENCE":
+        raise ValueError("Changed scientific meaning requires its source-owned scientific correction")
+    before_hashes = params["paragraph_sha256"]; after_hashes = _fingerprints(text)
+    blocks = [op for op in SequenceMatcher(None, before_hashes, after_hashes, autojunk=False).get_opcodes()
+              if op[0] != "equal"]
+    passages = assessment.get("passages")
+    if not isinstance(passages, list) or len(passages) != len(blocks):
+        raise ValueError("Assess every changed paragraph block in order, without unrelated or omitted passages")
+    sources = set(buildproof.project_inputs(project, row))
+    for passage, (_, a, b, c, d) in zip(passages, blocks):
+        if not isinstance(passage, dict): raise ValueError("Use actual before/after passages, not a pass flag")
+        before = str(passage.get("before", "")); after = str(passage.get("after", ""))
+        if (not before.strip() or not after.strip() or _fingerprints(before) != before_hashes[a:b]
+                or _fingerprints(after) != after_hashes[c:d]):
+            raise ValueError("Before/after passages do not match the original baseline and current changed blocks")
+        old_facts, new_facts = facts(before), facts(after)
+        changed = [key for key in _protected_changes(old_facts, new_facts) if key != "negation"]
+        if changed:
+            raise ValueError("Local wording changed protected content: " + ", ".join(changed))
+        # Bare addition/removal of a negative reverses an otherwise identical proposition.
+        # A broader paraphrase still requires the actual medical/source judgment below.
+        def positive_tokens(value):
+            value = NEGATION.sub(" ", value.casefold().replace("can't", "cannot"))
+            return re.findall(r"\w+|[<>=≤≥%]", value)
+        if old_facts["negation"] != new_facts["negation"] and positive_tokens(before) == positive_tokens(after):
+            raise ValueError("A bare negation reversal is protected content, not equivalent medical wording")
+        if not all(_specific(passage.get(key)) for key in ("medical_meaning", "direction_negation_uncertainty")):
+            raise ValueError("Explain the same medical proposition, scope, polarity and uncertainty before and after")
+        source = passage.get("source_readback", {})
+        if not isinstance(source, dict) or source.get("path") not in sources:
+            raise ValueError("Bind equivalence to an actual declared scientific reading source")
+        source_text = _safe_path(project, source["path"])[1].read_text(encoding="utf-8")
+        quote = str(source.get("quote", "")).strip()
+        if not _specific(quote) or quote not in source_text or not _specific(source.get("interpretation")):
+            raise ValueError("Provide the actual supporting source passage and its specific medical interpretation")
+    return assessment
 
 
 def accept(project,section,review):
@@ -104,11 +194,12 @@ def accept(project,section,review):
         raise ValueError("Begin this section's medical reading before editing it")
     if not buildproof.inputs_current(row): raise ValueError("A factual reading source changed; resolve its scientific revision before accepting wording")
     text=path.read_text(encoding="utf-8")
-    changes=[name for name,value in facts(text).items() if value!=params.get("facts_before",{}).get(name)]
-    if changes:
+    changes=_changes(text,params)
+    if changes and changes!=["negation"]:
         raise ValueError("Medical wording changed protected content: "+", ".join(changes)+
                          ". Restore meaning or route a real scientific correction; do not reset to make the gate green.")
     if not isinstance(review,dict): raise ValueError("Use the executor's actual medical reading, not a boolean pass")
+    equivalence=_equivalent_wording(project,path,row,review,text) if changes else None
     quote=str(review.get("quote","")).strip()
     normal=lambda s: re.sub(r"\s+"," ",s).strip()
     if len(quote)<20 or normal(quote) not in normal(text): raise ValueError("Quote a real current section passage being medically interpreted")
@@ -124,6 +215,7 @@ def accept(project,section,review):
     row.update(sha256=_sha256(path),content_sha256=buildproof.content_digest(path))
     row["parameters"]={**params,"status":"accepted","review":{key:review[key] for key in ("quote","clinical_reading","fact_readback")},
                        "retained_wording":{f["id"]:resolutions[f["id"]] for f in findings}}
+    if equivalence: row["parameters"]["wording_equivalence"]=equivalence
     rows[rel]=row;atomic_json(project/buildproof.RECEIPTS,rows)
     return {"section":rel,"status":"accepted","actual_source_files":len(buildproof.project_inputs(project,row))}
 

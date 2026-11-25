@@ -2405,7 +2405,11 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_low_overhead_131.py","content-bound computation reuse, original display readings and preserved drafts"),
+        for script,label in (("test_integrity_efficiency_132.py","actual counts, bounded display reuse and true upload dependencies"),
+                             ("test_early_review_132.py","source-bound early review and genuine presentation correction closure"),
+                             ("test_medical_outputs_132.py","actual supplementary PDF medical language and layout acceptance"),
+                             ("test_wording_132.py","source-bound equivalent medical wording without scientific reset"),
+                             ("test_low_overhead_131.py","within-call computation reuse, original display readings and preserved drafts"),
                              ("test_codex_runtime.py","Codex lifecycle, bounded scans, fail-fast scoped checks and preserved source identity"),
                              ("test_reader_review_119.py","medical independent-review coverage and authentic finding locations"),
                              ("test_revision_efficiency_119.py","incremental validation identity reuse and changed-evidence handling"),

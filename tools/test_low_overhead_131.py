@@ -60,18 +60,17 @@ class LowOverheadTests(unittest.TestCase):
             first = cache()
             self.assertEqual(first.count(spec, {spec["path"]}), 2)
             self.assertEqual(first.count(spec, {spec["path"]}), 2)
-            first.save()
             self.text("07_manuscript/title.md", "Unrelated title correction")
             second = cache()
             self.assertEqual(second.count(spec, {spec["path"]}), 2)
-            self.assertEqual(count.call_count, 1)
+            self.assertEqual(count.call_count, 2)
             stat = source.stat()
             source.write_text("id\na\nc\n", encoding="utf-8")
             os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
             self.assertEqual(cache().count(spec, {spec["path"]}), 2)
-            self.assertEqual(count.call_count, 2)
-            self.assertEqual(cache().count({**spec, "header": False}, {spec["path"]}), 3)
             self.assertEqual(count.call_count, 3)
+            self.assertEqual(cache().count({**spec, "header": False}, {spec["path"]}), 3)
+            self.assertEqual(count.call_count, 4)
 
     def test_unregistered_count_is_not_accepted_from_cache(self):
         source = self.text("02_data/raw/a.csv", "id\na\n")
@@ -87,12 +86,13 @@ class LowOverheadTests(unittest.TestCase):
         def cache():
             return dataproof._CountEvidence(self.project, dataproof.inventory(self.project, "02_data/raw"))
         with patch.object(dataproof, "observe_join_steps", return_value=[{"rows": 1}]) as observe:
-            first = cache(); self.assertEqual(first.joins(analysis, True), []); first.save()
-            self.assertEqual(cache().joins(analysis, True), []); self.assertEqual(observe.call_count, 1)
-            output.write_text("id\nb\n", encoding="utf-8")
+            first = cache(); self.assertEqual(first.joins(analysis, True), [])
+            self.assertEqual(first.joins(analysis, True), []); self.assertEqual(observe.call_count, 1)
             self.assertEqual(cache().joins(analysis, True), []); self.assertEqual(observe.call_count, 2)
-            self.data("01_protocol/analysis_contract.json", {"analysis_unit": "events"})
+            output.write_text("id\nb\n", encoding="utf-8")
             self.assertEqual(cache().joins(analysis, True), []); self.assertEqual(observe.call_count, 3)
+            self.data("01_protocol/analysis_contract.json", {"analysis_unit": "events"})
+            self.assertEqual(cache().joins(analysis, True), []); self.assertEqual(observe.call_count, 4)
 
     def prototype_fixture(self):
         template = self.text("04_tables/code/template.py", "# synthetic fixed table layout")

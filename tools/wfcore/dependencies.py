@@ -6,7 +6,8 @@ from pathlib import Path
 
 
 def closure(project: Path, changed: list[str], *, change_type: str = "scientific",
-            baseline_documents: dict | None = None, extra_edges: list | None = None) -> list[str]:
+            baseline_documents: dict | None = None, extra_edges: list | None = None,
+            materialized_only: bool = False) -> list[str]:
     if change_type not in {"scientific", "layout", "wording", "administrative"}:
         raise ValueError("unknown change type")
     edges: dict[str, set[str]] = {}
@@ -199,6 +200,10 @@ def closure(project: Path, changed: list[str], *, change_type: str = "scientific
     pending = list(seen)
     while pending:
         for dependent in edges.get(pending.pop(), set()):
+            # Early corrections cannot traverse a future, unwritten manuscript to
+            # invalidate its other consumers. Explicit changed roots remain present.
+            if materialized_only and dependent not in seen and not (project / dependent).exists():
+                continue
             if dependent not in seen:
                 seen.add(dependent)
                 pending.append(dependent)

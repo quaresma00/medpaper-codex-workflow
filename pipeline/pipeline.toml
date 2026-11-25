@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.31.0"
+version = "1.32.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 

@@ -14,7 +14,7 @@ def main():
     parser.add_argument("command",choices=("begin","accept","check"))
     parser.add_argument("--section",required=True)
     parser.add_argument("--source",action="append",default=[])
-    parser.add_argument("--review-file",type=Path)
+    parser.add_argument("--review-file",type=Path,help="Actual section reading; equivalent negation rephrasing also needs source-bound wording_equivalence")
     parser.add_argument("--scientific-reset",action="store_true")
     parser.add_argument("--project",type=Path,default=Path(os.environ.get("MEDPAPER_PROJECT","project")))
     args=parser.parse_args();project=args.project.resolve()
@@ -27,7 +27,7 @@ def main():
             prompts=diagnose(path.read_text(encoding="utf-8"),rel) if path.is_file() else []
             errors=sw.problems(project,[args.section])
             print(json.dumps({"ok":not errors,"errors":errors,"reading_prompts":prompts[:20],
-                              "reading_prompt_total":len(prompts)},ensure_ascii=False))
+                              "reading_prompt_total":len(prompts),"wording_comparison":sw.comparison(project,args.section)},ensure_ascii=False))
             return 2 if errors else 0
         from wfcore.dependencies import guard_build
         from wfcore.revision import guard_outputs,permits

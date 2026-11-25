@@ -30,6 +30,20 @@ FIELDS = {
     "figure": ("title_and_labels", "statistic_and_encodings", "population_and_denominators"),
 }
 
+# Submission labels are not all the historical generic ``supplementary`` role.
+# Keep medical scanning and actual page-layout coverage on the same upload set.
+# Administrative forms remain governed by their own submission requirements.
+READER_DOCUMENT_ROLES = {
+    "manuscript", "tables", "figure_legends", "supplementary",
+    "supplementary_methods", "supplementary_tables", "supplementary_figures",
+    "supplementary_figure_legends",
+}
+
+
+def _reader_uploads(project):
+    return [row for row in load(project,"08_submission/bundle/manifest.json")["items"]
+            if row.get("upload",True) and row.get("role") in READER_DOCUMENT_ROLES]
+
 DISPLAY_CODES = re.compile(r"\b(?:n_cases|n_controls|n_obs|row_id|analysis_id|source_id|variable_name|group_code|cohort_code|estimate_raw|p_value|ci_lower|ci_upper|log_or|log_rr|log_hr|unknown_source|model_\d+|source_[a-z0-9]+)\b",re.I)
 
 
@@ -299,13 +313,12 @@ def scan(project,layer="science",final=False,report=None):
             if Path(rel).suffix.lower()==".xlsx":
                 issues.extend(row for row in diagnose(visible(project/rel),rel) if row["kind"]=="summary_footnote")
     if final:
-        for row in load(project,"08_submission/bundle/manifest.json")["items"]:
-            if row.get("upload",True) and row.get("role") in {"manuscript","tables","figure_legends","supplementary"}:
-                files.add(row["file"])
-                if extended and Path(row["file"]).suffix.lower()==".docx":
-                    _,file=_safe_path(project,row["file"])
-                    for locator,text in _word_table_surfaces(file):
-                        issues.extend(diagnose_display(text,row["file"],locator,dictionary,patterns))
+        for row in _reader_uploads(project):
+            files.add(row["file"])
+            if extended and Path(row["file"]).suffix.lower()==".docx":
+                _,file=_safe_path(project,row["file"])
+                for locator,text in _word_table_surfaces(file):
+                    issues.extend(diagnose_display(text,row["file"],locator,dictionary,patterns))
     for rel in sorted(files):
         _,file=_safe_path(project,rel)
         if file.is_file(): issues.extend(diagnose(visible(file),rel))
@@ -319,10 +332,16 @@ def scan(project,layer="science",final=False,report=None):
 
 def layout_inputs(project, report):
     files={}
+    uploads=None
     for row in report.get("document_layout",[]):
         rel,file=_safe_path(project,row.get("render",""))
-        if not rel.startswith("08_submission/evidence/") or file.suffix.lower() not in {".png",".pdf"} or not file.is_file():
-            raise ValueError("Final layout observation must reference an actual existing Word-rendered PNG/PDF under evidence/")
+        direct_pdf=False
+        if file.suffix.lower()==".pdf" and rel==row.get("upload"):
+            if uploads is None: uploads={item["file"] for item in _reader_uploads(project)}
+            direct_pdf=rel in uploads
+        if (not (rel.startswith("08_submission/evidence/") or direct_pdf)
+                or file.suffix.lower() not in {".png",".pdf"} or not file.is_file()):
+            raise ValueError("Final layout observation must reference an actual existing rendered PNG/PDF under evidence/ or the inspected PDF upload itself")
         if file.suffix.lower()==".png":
             from PIL import Image
             with Image.open(file) as image: image.verify()
@@ -381,12 +400,11 @@ def verify(project, report, layer="science", final=False):
         if decision.get("action")!="retained" or not substantive(decision.get("reason")) or not str(decision.get("evidence_location","")).strip():
             problems.append(f"{issue['path']} {issue['locator']}: {issue['kind']}; fix at source or justify its actual medical use against this issue ID")
     if final:
-        documents={row["file"] for row in load(project,"08_submission/bundle/manifest.json")["items"]
-                   if row.get("upload",True) and row.get("role") in {"manuscript","tables","figure_legends","supplementary"}
-                   and Path(row["file"]).suffix.lower()==".docx"}
+        documents={row["file"] for row in _reader_uploads(project)
+                   if Path(row["file"]).suffix.lower() in {".docx",".pdf"}}
         rows=report.get("document_layout",[])
         if len(rows)!=len({r.get("upload") for r in rows}) or {r.get("upload") for r in rows}!=documents:
-            problems.append("Inspect each actual figure/table/manuscript/supplement DOCX layout; no assumed coverage of absent supplements")
+            problems.append("Inspect each actual figure/table/manuscript/supplement DOCX/PDF layout; no assumed coverage of absent supplements")
         renders=layout_inputs(project,report)
         for row in rows:
             _,source=_safe_path(project,row.get("upload",""))

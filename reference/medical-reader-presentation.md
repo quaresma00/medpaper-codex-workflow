@@ -206,10 +206,16 @@ Extend the EXISTING executor report, not a new document:
   and result sources. An unbound neighbouring SVG, hidden/definition text or a changed script
   cannot certify image wording. These small inputs join the existing acceptance identity;
   a label correction only rebuilds that figure, not its analysis or unrelated displays.
-- S23 only, `document_layout` has one row per relevant actual DOCX: `upload`, `source_sha256`,
-  existing Word-rendered `render` (PNG/PDF under evidence/), `render_sha256`, substantive page
-  `locator` and `observation`. Bind current source/render bytes; do not invent inspection or
-  claim unavailable supplements were checked. Existing renders are reused, not regenerated.
+- S23 only, `document_layout` has one row per actual manuscript, table, legend or supplement
+  DOCX/PDF upload, including specific roles such as `supplementary_methods`,
+  `supplementary_tables`, `supplementary_figures` and `supplementary_figure_legends`.
+  Rows contain `upload`, `source_sha256`, `render`, `render_sha256`, and substantive page
+  `locator` and `observation`. DOCX uses its existing rendered PNG/PDF under evidence/;
+  an actual PDF upload may itself be the inspected `render`, with both hashes binding that
+  same file. A PDF's extracted text is not proof of visual reading. Do not create a redundant
+  PDF copy, invent inspection or claim absent supplements were checked. `upload: false`
+  working files are excluded. This coverage does not authorize a format the journal rejects.
+  Reuse existing renders and the existing executor acceptance; no additional review round.
 
 Clinical naming, statistic meaning and counting-unit corrections are not automatically cosmetic.
 Use scoped source/dependency revisions and existing meaning/freeze checks. A wording-only
