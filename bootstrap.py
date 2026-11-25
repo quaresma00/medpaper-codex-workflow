@@ -22,9 +22,12 @@ def venv_python() -> Path:
 def run(cmd: list[str], label: str) -> bool:
     print(f"\n>>> {label}\n    {' '.join(map(str, cmd))}")
     try:
-        proc = subprocess.run(cmd, cwd=ROOT)
+        proc = subprocess.run(cmd, cwd=ROOT, timeout=900)
     except FileNotFoundError:
         print(f"    !! command not found: {cmd[0]}")
+        return False
+    except subprocess.TimeoutExpired:
+        print(f"    !! {label} timed out after 900 seconds; dependent steps stopped")
         return False
     if proc.returncode:
         print(f"    !! exited {proc.returncode}")
@@ -67,7 +70,9 @@ def install_dependencies(uv: str | None) -> bool:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="set up and verify medpaper-codex")
-    ap.add_argument("--skip-selftest", action="store_true")
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--full-selftest", action="store_true", help="also run the development regression suite")
+    mode.add_argument("--skip-selftest", action="store_true", help="compatibility alias for the default installation smoke checks")
     args = ap.parse_args()
 
     uv = shutil.which("uv")
@@ -88,8 +93,9 @@ def main() -> int:
     required = [
         ([py, "tools/wf.py", "init"], "initialize project state"),
         ([py, "tools/wf.py", "doctor"], "validate workflow and environment"),
+        ([py, "tools/smoke.py"], "validate installed execution in an isolated fixture"),
     ]
-    if not args.skip_selftest:
+    if args.full_selftest:
         required.append(([py, "tools/selftest.py"], "run offline regression suite"))
     for cmd, label in required:
         if not run(cmd, label):

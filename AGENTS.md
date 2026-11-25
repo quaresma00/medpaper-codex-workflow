@@ -10,6 +10,8 @@ provide a capability within the active stage; they do not create a second study 
 Run `.\.venv\Scripts\python.exe tools/wf.py status`, then `tools/wf.py card`.
 If the environment is absent, run `uv run --python 3.13 python bootstrap.py`.
 After compaction use `wf handoff` and the active card; reuse guidance already read.
+For stalls use `wf timings` and the current failing prerequisite. Installation smoke checks
+are separate from release regression tests; do not rerun the development suite per study.
 Complete active work, run `wf check`, then `wf advance --note "..."`. Gates are not turn
 boundaries; continue unblocked work. S10 tables -> S11 figures -> S09 Results -> S12 crosscheck
 is the execution order despite stable IDs. Use `card <stage> --details` only when needed.

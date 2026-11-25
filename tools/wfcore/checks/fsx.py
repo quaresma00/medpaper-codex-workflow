@@ -125,15 +125,21 @@ def no_orphans(ctx: Ctx) -> Result:
     free = ctx.pipeline.freeform
     always = ctx.pipeline.policy.get("always_allowed", [])
     orphans = []
-    for p in ctx.project.rglob("*"):
-        if not p.is_file():
-            continue
-        rel = p.relative_to(ctx.project).as_posix()
+    # Entire explicitly allowed subtrees cannot contain an orphan. Do not traverse
+    # their raw data, process logs or release archives just to approve every name.
+    from ..revision import _regular_files
+    allowed_trees = {g[:-3].strip("/") for g in free + always if g.endswith("/**")
+                     and not any(c in g[:-3] for c in "*?[")}
+    links = set()
+    for p, rel, _ in _regular_files(ctx.project, skip=lambda rel, name: rel in allowed_trees,
+                                    skipped_links=links):
         if rel in declared:
             continue
         if any(fnmatch.fnmatch(rel, g) for g in free + always):
             continue
         orphans.append(rel)
+    orphans.extend(f"{rel} (unbound link; not traversed)" for rel in sorted(links)
+                   if rel not in declared and not any(fnmatch.fnmatch(rel, g) for g in free + always))
     if orphans:
         return Result(
             False,

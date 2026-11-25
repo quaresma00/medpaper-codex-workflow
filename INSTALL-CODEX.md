@@ -17,8 +17,9 @@ uv run --python 3.13 python bootstrap.py
 ```
 
 Bootstrap creates `.venv`, installs the pinned packages, initializes `project/`, runs
-`wf doctor`, and runs the offline regression suite. It returns a non-zero exit code if a
-required step fails.
+`wf doctor`, and runs isolated installation smoke checks for state/gates and Office I/O.
+It fails immediately if a required step fails. The full development suite runs before
+release, not at every study startup. Maintainers may explicitly use `bootstrap.py --full-selftest`.
 
 Set credentials in the process or user environment, never in repository files:
 
@@ -41,7 +42,9 @@ Codex discovers the repository-local Skill at
 Open the repository root as the Codex project and invoke `$medpaper-codex-pipeline` explicitly.
 
 For machine-wide use, install the companion user Skill as
-`%USERPROFILE%\.agents\skills\medpaper`. It carries this clean ZIP as a versioned asset and
+`%USERPROFILE%\.codex\skills\medpaper` (or `$CODEX_HOME/skills/medpaper`). Run
+`tools/install_codex_skill.py` with the repository interpreter after building the release.
+It carries this clean ZIP as a versioned asset and
 can initialize a new `medpaper-study` workspace under any current Codex project without
 depending on this source checkout. Restart Codex after installing or updating a user Skill.
 
@@ -166,10 +169,15 @@ S24, preserving completed-stage history and unrelated integration edits.
 ## Verify or rebuild the package
 
 ```powershell
-.\.venv\Scripts\python.exe tools\wf.py doctor
-.\.venv\Scripts\python.exe tools\selftest.py
-.\.venv\Scripts\python.exe tools\package.py --output ..\medpaper-codex-ready.zip
+.\.venv\Scripts\python.exe tools\package.py
+if ($LASTEXITCODE -ne 0) { throw "Release verification failed" }
+.\.venv\Scripts\python.exe tools\install_codex_skill.py
 ```
 
 Packaging refuses non-placeholder credentials and personal email addresses, runs the doctor
 and offline tests, and excludes `.venv`, run state, caches, and user project data.
+
+Release output stays in `dist/medpaper-codex-ready.zip`. The packager prunes environments,
+studies and historical archives before enumeration and refuses linked release sources.
+`wf timings --limit 10` reads actual gate and managed-process durations without rerunning
+checks. Engine updates retire only unchanged files owned by the previous release.

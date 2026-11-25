@@ -2,8 +2,7 @@
 
 ## Runtime retrospective follow-up (v1.17)
 
-This adopts verified defects from the local Kiro 1.12 implementation and its anonymized
-runtime retrospective, not the study itself. Existing v1.14-v1.16 soft writing budgets,
+This addresses verified workflow defects from anonymized execution feedback. Soft writing budgets,
 clinical labels, complete finding dispositions, delta reviews, semantic heading roles and
 presentation amendments remain authoritative; do not add duplicate gates/agents/bundles.
 

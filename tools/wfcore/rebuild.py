@@ -140,12 +140,16 @@ def run(project: Path, *, dry: bool = False, execute=None, only=None) -> int:
     log.parent.mkdir(parents=True, exist_ok=True)
     env = {**os.environ, "MEDPAPER_PROJECT": str(project), "MEDPAPER_ROOT": str(tools.parent),
            "PYTHONIOENCODING": "utf-8"}
-    execute = execute or subprocess.run
     with log.open("w", encoding="utf-8") as out:
         def step(label, cmd):
             out.write(f"{label}\n{json.dumps(cmd, ensure_ascii=False)}\n"); out.flush()
-            result = execute(cmd, cwd=tools.parent, env=env, capture_output=True, text=True,
-                             encoding="utf-8", errors="replace", timeout=1800)
+            if execute is None:
+                from .execution import run_logged
+                result = run_logged(cmd, project=project, cwd=tools.parent, env=env,
+                                    timeout=1800, operation="rebuild")
+            else:
+                result = execute(cmd, cwd=tools.parent, env=env, capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace", timeout=1800)
             output = (result.stdout or "") + (result.stderr or "")
             out.write(output + f"\nexit={result.returncode}\n"); out.flush()
             if result.returncode:

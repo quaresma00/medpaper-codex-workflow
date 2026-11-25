@@ -9,6 +9,26 @@ repository's `medpaper-codex-pipeline` Skill and `AGENTS.md` carry the same stag
 repository Skill disables implicit invocation so it does not compete with the global launcher;
 it remains available for explicit use and as the workspace-local operating contract.
 
+## Native execution contract
+
+The installed `medpaper` launcher resolves the exact workspace; `wfcore.state.State` stores
+its state, `pipeline.toml` owns the 25 stages, and `wfcore.gates` runs their registered checks.
+There is no second model provider, external IDE scheduler or hidden global active-study pointer.
+Keep these decisions inside Codex and this project. Use available host tools by their actual
+schemas rather than inventing CLI commands for subagents or browser interaction.
+
+Independent review requires a real separate Codex agent and source-bound report. If the host
+cannot supply one, leave that review pending. Browser authentication/human verification uses
+the host's actual takeover mechanism before asking the user to operate the window. The local
+handoff record only remembers the pause; it does not operate the browser.
+
+`tools/install_codex_skill.py` installs the release and its matching launcher/instructions at
+`$CODEX_HOME/skills/medpaper` (default `~/.codex/skills/medpaper`). The launcher never downgrades
+a newer study engine, never resets a study to start again and never replaces user helper
+folders. Obsolete engine files are retired only if the previous release owns their exact bytes.
+Existing stage IDs and gate pins preserve Codex study compatibility; they are not external IDE
+adapters. Installation runs real smoke checks. Full regression tests remain a release duty.
+
 ## Literature and full text
 
 For processing/statistics/graphics, read `r-first.md`: Python may process data, mature R

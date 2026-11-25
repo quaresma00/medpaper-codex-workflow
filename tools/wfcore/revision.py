@@ -425,11 +425,12 @@ def _selected_checks(state, revision):
         yield row
 
 
-def validate(project: Path, pipeline, state, revision: dict, *, check_identities: dict | None = None) -> tuple[list, str, dict]:
+def validate(project: Path, pipeline, state, revision: dict, *, check_identities: dict | None = None,
+             files: dict | None = None) -> tuple[list, str, dict]:
     from . import checks
     from .checks import Ctx, Result
     checks.load_all()
-    files = snapshot(project)
+    files = snapshot(project) if files is None else files
     problems = scope_problems(project, revision, files)
     results = [Result(not problems, "revision_scope_unchanged", "; ".join(problems[:10]) or "unaffected files preserved")]
     if problems:
@@ -438,20 +439,27 @@ def validate(project: Path, pipeline, state, revision: dict, *, check_identities
     from .gatecache import Receipts, descriptor
     receipts = Receipts(project,pipeline,state)
     recorded = []
+    from .timings import CheckTiming
+    from .gates import PREREQUISITE_CHECKS
+    timing = CheckTiming(project, "revision")
 
     def evaluate(row):
         spec = row["spec"]
         stage = pipeline.stage(row["stage"])
         fn = checks.get(spec["check"])
         cache_id = None
+        started = timing.start(stage.id, spec["check"])
+        reused = False
         try:
             cache_id = receipts.identity(stage,spec)
             result = receipts.get(cache_id)
+            reused = result is not None
+            stable = True
             if result is None:
                 result = fn(Ctx(pipeline, state, project, stage, spec))
-                if cache_id == receipts.identity(stage,spec):
+                stable = cache_id == receipts.identity(stage, spec)
+                if stable:
                     receipts.put(cache_id,result)
-            stable = cache_id == receipts.identity(stage, spec)
             if cache_id and not stable:
                 result = Result(False, spec["check"], "check inputs changed during validation; rerun after inputs settle")
             if check_identities is not None:
@@ -464,6 +472,8 @@ def validate(project: Path, pipeline, state, revision: dict, *, check_identities
             result = Result(False, spec["check"], f"{type(exc).__name__}: {exc}")
         if "severity" in spec and not result.ok:
             result.severity = spec["severity"]
+        timing.end(stage.id, spec["check"], started, result, reused)
+        timing.save()
         return result, cache_id
 
     for row in _selected_checks(state, revision):
@@ -471,6 +481,9 @@ def validate(project: Path, pipeline, state, revision: dict, *, check_identities
         if cache_id:
             recorded.append((len(results), row, cache_id))
         results.append(result)
+        if result.blocking and result.check in PREREQUISITE_CHECKS:
+            results.append(Result(False, "dependent_checks_pending", "Required inputs failed; remaining scoped checks are pending."))
+            break
     # A later live-source gate may renew evidence consumed by an earlier pure check.
     # Recheck only those changed identities once, without repeating live requests/stages.
     for index, row, old_identity in recorded:
@@ -496,9 +509,10 @@ def check_round(project: Path, pipeline, state, path: Path, revision: dict) -> i
         raise ValueError("seal the feedback batch before checking")
     if revision.get("schema_version") != 2:
         raise ValueError("finish the legacy round through its recorded stage gates")
+    current = snapshot(project)
     if revision.get("presentation_candidate"):
         from .presentationdelta import classify
-        revision["content_classification"] = classify(project, revision)
+        revision["content_classification"] = classify(project, revision, current=current)
         atomic_json(path, revision)
         if revision["content_classification"]["class"] != "presentation":
             print(json.dumps(revision["content_classification"], ensure_ascii=False))
@@ -507,17 +521,17 @@ def check_round(project: Path, pipeline, state, path: Path, revision: dict) -> i
     previous = revision.get("validation",{})
     try:
         age = (datetime.now(timezone.utc)-datetime.fromisoformat(previous.get("checked_at",""))).total_seconds()
-    except ValueError:
+    except (ValueError, TypeError):
         age = -1
-    evidence = {r:h for r,h in snapshot(project).items() if renewable(r)}
+    evidence = {r:h for r,h in current.items() if renewable(r)}
     if (previous.get("ok") and 0 <= age < 86400 and
-            previous.get("input_signature") == input_signature(project,revision) and
+            previous.get("input_signature") == input_signature(project,revision,current) and
             previous.get("renewable_evidence") == evidence and
             not any(r["stage"] in {"S13_reflib","S25_submission_audit"} for r in revision["checks"])):
         print("Scoped checks reused: exact files/rules/configuration/evidence unchanged; freshness not extended")
         return 0
     check_identities = {}
-    results, signature, files = validate(project, pipeline, state, revision, check_identities=check_identities)
+    results, signature, files = validate(project, pipeline, state, revision, check_identities=check_identities, files=current)
     from .determinism import content_sha256
     revision["validation"] = {"input_signature": signature, "ok": not any(r.blocking for r in results),
                               "checked_at": datetime.now(timezone.utc).isoformat(),
@@ -565,7 +579,7 @@ def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
     except (ValueError, TypeError):
         age = -1
     bound_round = bool(checked.get("ok") and 0 <= age < 86400
-                       and checked.get("input_signature") == input_signature(project, revision))
+                       and checked.get("input_signature") == input_signature(project, revision, all_current))
     failures = []
     refreshed = []
     rows = list(_selected_checks(state, revision))
@@ -579,15 +593,20 @@ def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
         if bound_round and cache_id and identities.get(key) == cache_id:
             continue
         result = receipts.get(cache_id)
+        stable = True
         if result is None:
             result = checks.get(spec["check"])(Ctx(pipeline, state, project, stage, spec))
-            if cache_id == receipts.identity(stage, spec):
+            stable = cache_id == receipts.identity(stage, spec)
+            if stable:
                 receipts.put(cache_id, result)
+        if cache_id and not stable:
+            from .checks import Result
+            result = Result(False, spec["check"], "check inputs changed during evidence refresh; rerun scoped checks")
         if "severity" in spec and not result.ok:
             result.severity = spec["severity"]
         if result.blocking:
             failures.append(f"{result.check}: {result.detail}")
-        if cache_id and result.ok and cache_id == receipts.identity(stage, spec):
+        if cache_id and result.ok and stable:
             identities[key] = cache_id
         else:
             identities.pop(key, None)
@@ -608,7 +627,7 @@ def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
         raise ValueError("renewed evidence is invalid: " + "; ".join(failures[:8]))
     # Preserve the original checked_at: evidence renewal must not extend proof freshness.
     checked["check_identities"] = identities
-    checked["renewable_evidence"] = {r: h for r, h in snapshot(project).items() if renewable(r)}
+    checked["renewable_evidence"] = {r: h for r, h in after.items() if renewable(r)}
     checked["evidence_refresh_results"] = refreshed
 
 

@@ -1,4 +1,4 @@
-"""Synthetic regressions for the user-maintained Kiro 1.9 concepts adapted to Codex."""
+"""Synthetic regressions for Codex presentation amendments and scientific freeze preservation."""
 import json
 import os
 from pathlib import Path
@@ -19,7 +19,7 @@ from manuscript.build_docx import normalize_docx, audit_docx, load_style
 from test_source_aligned import DEFAULT_STYLE
 
 
-class NewMigrationTests(unittest.TestCase):
+class PresentationAmendmentTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="medpaper-v113-"); self.addCleanup(self.temp.cleanup)
         self.project = Path(self.temp.name); self.pipeline = registry.load(); load_all()

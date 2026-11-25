@@ -14,7 +14,7 @@ from wfcore import journalcontext as jc, guides, guidelinerules as gr, registry,
 from wfcore.readiness import atomic_json, load
 from wfcore.state import State
 from wfcore.checks import Ctx,load_all,get
-import test_kiro_v190 as legacy
+import test_presentation_amendments as legacy
 from test_source_aligned import DEFAULT_STYLE
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ supplements, statements, uploads, layout, blinding, cover letter are assessed in
 
 class JournalContextTests(unittest.TestCase):
     def setUp(self):
-        self.base=legacy.NewMigrationTests();self.base.setUp();self.addCleanup(self.base.doCleanups)
+        self.base=legacy.PresentationAmendmentTests();self.base.setUp();self.addCleanup(self.base.doCleanups)
         self.project=self.base.project;self.base.freeze()
         self.state=State(self.project).load();self.state.data.update(pipeline_version="1.24.0",engine_pin="1.23.0",current="S20_journal")
         self.state.data["stages"]["S20_journal"]={"status":"active"};self.state.save()

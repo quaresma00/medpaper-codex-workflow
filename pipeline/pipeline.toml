@@ -2,7 +2,7 @@
 # medpaper pipeline - Single Source of Truth
 # ==============================================================================
 # This file is the ONLY authoritative definition of the workflow.
-# The CLI (tools/wf.py) reads it; skill/steering files only point at the CLI.
+# The Codex CLI driver (tools/wf.py) reads it; instructions point at this entry.
 # Parsed with stdlib tomllib (Python >= 3.11). Engine has no third-party deps.
 #
 # Editing rules:
@@ -14,7 +14,8 @@
 
 [meta]
 name = "medpaper"
-version = "1.29.15"
+runtime = "codex"
+version = "1.30.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 

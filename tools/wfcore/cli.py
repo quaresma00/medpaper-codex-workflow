@@ -724,6 +724,14 @@ def cmd_checks(args) -> int:
 
 
 # ---------------------------------------------------------------------------
+def cmd_timings(args) -> int:
+    from .timings import report
+    pipe = registry.load()
+    result = report(paths.project_dir(pipe.layout), max(1, min(args.limit, 50)))
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         prog="wf",
@@ -788,6 +796,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("doctor", help="environment and wiring check")
     p.set_defaults(fn=cmd_doctor)
+
+    p = sub.add_parser("timings", help="read measured slow checks/processes without rerunning work")
+    p.add_argument("--limit", type=int, default=10)
+    p.set_defaults(fn=cmd_timings)
 
     p = sub.add_parser("rebuild", help="rebuild stale managed DOCX uploads from actual receipts; preserve manual edits")
     p.add_argument("--dry-run", action="store_true", help="show the actual affected consumers before building")

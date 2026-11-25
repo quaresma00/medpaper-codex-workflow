@@ -9,6 +9,11 @@ Managed process records now include UTC start/end, monotonic elapsed seconds, st
 revision ID in their existing JSON. Unavailable model token/cost usage is null, not an
 estimate. Concurrent process-duration totals are not wall-clock duration. Do not create a
 new telemetry dossier or claim quantified savings without real platform measurements.
+Use `wf timings --limit 10` to locate measured slow checks/processes before optimizing.
+The latest validation timing file is replaced in place and never serves as a PASS receipt.
+Required-input failure leaves dependent checks pending. Each revision shares its initial
+snapshot and rereads final bytes to detect drift; no persistent timestamp-only shortcut
+is used for manuscript acceptance.
 Use `rework.py preflight` and explicit `finish` from `rework-routing.md` to reduce manual
 closure steps while keeping actual checks and inspections. Full builds remain bounded;
 repeat only affected artifact/page checks after the initial complete review.

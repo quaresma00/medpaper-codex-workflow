@@ -2,9 +2,9 @@
 """End-to-end self test. Builds a throwaway project, exercises the toolchain against the
 real gate checks, then deletes everything it made.
 
-    .venv/Scripts/.venv/Scripts/python.exe tools/selftest.py
-    .venv/Scripts/.venv/Scripts/python.exe tools/selftest.py --keep     # leave the temp project for inspection
-    .venv/Scripts/.venv/Scripts/python.exe tools/selftest.py --online   # also hit PubMed, Crossref
+    .venv/Scripts/python.exe tools/selftest.py
+    .venv/Scripts/python.exe tools/selftest.py --keep     # leave the temp project for inspection
+    .venv/Scripts/python.exe tools/selftest.py --online   # also hit PubMed, Crossref
 
 Run this after changing the style module, the table writer, the QC script or any check.
 It is the regression test for the parts of the pipeline that code can verify.
@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from time import perf_counter
 import zipfile
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -2294,6 +2295,22 @@ def run_online(proj: Path) -> None:
 
 
 # ---------------------------------------------------------------------------
+suite_times = {}
+
+
+def run_suite(script):
+    print(f"Running {script}", flush=True)
+    started = perf_counter()
+    try:
+        result = subprocess.run([sys.executable, str(ROOT / "tools" / script)], capture_output=True,
+                                text=True, encoding="utf-8", errors="replace", timeout=600)
+    except subprocess.TimeoutExpired:
+        result = subprocess.CompletedProcess([script], 124, "", "Regression suite timed out after 600 seconds")
+    suite_times[script] = perf_counter() - started
+    result.stderr = (result.stderr or "") + f"\nMeasured suite duration {suite_times[script]:.3f}s"
+    return result
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="self test for the medpaper toolchain")
     ap.add_argument("--keep", action="store_true", help="do not delete the temp project")
@@ -2341,73 +2358,59 @@ def main() -> int:
         run_journal_eligibility(proj)
         run_manuscript_docx(proj)
         run_polish(proj)
-        optimized = subprocess.run([sys.executable, str(ROOT / "tools/test_optimization.py")],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+        optimized = run_suite("test_optimization.py")
         record("optimization behavioral regression suite", optimized.returncode == 0,
                (optimized.stdout + optimized.stderr)[-1200:].strip())
-        scoped = subprocess.run([sys.executable, str(ROOT / "tools/test_scoped_revision.py")],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        scoped = run_suite("test_scoped_revision.py")
         record("scoped revision behavioral regression suite", scoped.returncode == 0,
                (scoped.stdout + scoped.stderr)[-1800:].strip())
-        incremental = subprocess.run([sys.executable, str(ROOT / "tools/test_incremental_quality.py")],
-                                     capture_output=True, text=True, encoding="utf-8", errors="replace")
+        incremental = run_suite("test_incremental_quality.py")
         record("incremental quality behavioral regression suite", incremental.returncode == 0,
                (incremental.stdout + incremental.stderr)[-1800:].strip())
-        r_figures = subprocess.run([sys.executable, str(ROOT / "tools/test_r_figures.py")],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r_figures = run_suite("test_r_figures.py")
         record("R figure renderer behavioral regression suite", r_figures.returncode == 0,
                (r_figures.stdout + r_figures.stderr)[-1800:].strip())
-        transfer = subprocess.run([sys.executable, str(ROOT / "tools/test_kiro_adoption.py")],
-                                  capture_output=True, text=True, encoding="utf-8", errors="replace")
-        record("cross-workflow adoption regression suite", transfer.returncode == 0,
+        transfer = run_suite("test_analysis_replay.py")
+        record("analysis replay and source identity regression suite", transfer.returncode == 0,
                (transfer.stdout + transfer.stderr)[-1800:].strip())
-        reporting = subprocess.run([sys.executable, str(ROOT / "tools/test_reporting_deferral.py")],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
+        reporting = run_suite("test_reporting_deferral.py")
         record("registration/reporting deferral regression suite", reporting.returncode == 0,
                (reporting.stdout + reporting.stderr)[-1800:].strip())
-        aligned = subprocess.run([sys.executable, str(ROOT / "tools/test_source_aligned.py")],
-                                 capture_output=True,text=True,encoding="utf-8",errors="replace")
+        aligned = run_suite("test_source_aligned.py")
         record("source aligned validation regression suite",aligned.returncode==0,
                (aligned.stdout+aligned.stderr)[-1800:].strip())
-        benchmarked = subprocess.run([sys.executable, str(ROOT / "tools/test_benchmark_acceptance.py")],
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
+        benchmarked = run_suite("test_benchmark_acceptance.py")
         record("benchmarked professional acceptance regression suite", benchmarked.returncode == 0,
                (benchmarked.stdout + benchmarked.stderr)[-1800:].strip())
-        rounds = subprocess.run([sys.executable, str(ROOT / "tools/test_review_rounds.py")],
-                                capture_output=True, text=True, encoding="utf-8", errors="replace")
+        rounds = run_suite("test_review_rounds.py")
         record("independent review rounds and native Word tables regression suite", rounds.returncode == 0,
                (rounds.stdout + rounds.stderr)[-1800:].strip())
-        migration = subprocess.run([sys.executable, str(ROOT / "tools/test_kiro_v190.py")],
-                                   capture_output=True, text=True, encoding="utf-8", errors="replace")
-        record("content-aware Kiro 1.9 migration regressions", migration.returncode == 0,
+        migration = run_suite("test_presentation_amendments.py")
+        record("content-aware presentation amendment regressions", migration.returncode == 0,
                (migration.stdout + migration.stderr)[-1800:].strip())
         if args.online:
             run_online(proj)
-        quality = subprocess.run([sys.executable, str(ROOT / "tools/test_quality_114.py")],
-                                  capture_output=True,text=True,encoding="utf-8",errors="replace")
+        quality = run_suite("test_quality_114.py")
         record("source-first quality and explicit-version acceptance regressions",quality.returncode==0,
                (quality.stdout+quality.stderr)[-1500:].strip())
-        medical = subprocess.run([sys.executable,str(ROOT/"tools/test_medical_presentation.py")],
-                                 capture_output=True,text=True,encoding="utf-8",errors="replace")
+        medical = run_suite("test_medical_presentation.py")
         record("medical-reader prose tables figures and layout regressions",medical.returncode==0,
                (medical.stdout+medical.stderr)[-1500:].strip())
-        structural = subprocess.run([sys.executable,str(ROOT/"tools/test_structural_quality_116.py")],
-                                    capture_output=True,text=True,encoding="utf-8",errors="replace")
+        structural = run_suite("test_structural_quality_116.py")
         record("clinical-label review-closure numbering and percentage regressions",structural.returncode==0,
                (structural.stdout+structural.stderr)[-1500:].strip())
-        runtime = subprocess.run([sys.executable,str(ROOT/"tools/test_runtime_quality_117.py")],
-                                 capture_output=True,text=True,encoding="utf-8",errors="replace")
+        runtime = run_suite("test_runtime_quality_117.py")
         record("runtime retrospective Unicode IO stacks job-safety and compact-resume regressions",runtime.returncode==0,
                (runtime.stdout+runtime.stderr)[-1800:].strip())
-        isolation = subprocess.run([sys.executable,str(ROOT/"tools/test_isolation_118.py")],
-                                   capture_output=True,text=True,encoding="utf-8",errors="replace")
+        isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_reader_review_119.py","medical independent-review coverage and authentic finding locations"),
+        for script,label in (("test_codex_runtime.py","Codex lifecycle, bounded scans, fail-fast scoped checks and preserved source identity"),
+                             ("test_reader_review_119.py","medical independent-review coverage and authentic finding locations"),
                              ("test_revision_efficiency_119.py","incremental validation identity reuse and changed-evidence handling"),
                              ("test_scientific_decisions_120.py","scientific decisions bind the evidence at judgment time"),
                              ("test_source_access_120.py","authentic sources distinguish abstract availability from full-text access"),
-                             ("test_kiro_121.py","KIRO migration: review isolation, fail-fast incremental builds and actual upload rules"),
+                             ("test_review_build_contracts.py","Codex review isolation, fail-fast incremental builds and actual upload rules"),
                              ("test_medical_displays_122.py","medical display story, actual rendered review, table hierarchy and independent R panel tags"),
                              ("test_medical_production_123.py","contextual medical wording, current lint evidence and numerical forest columns"),
                              ("test_journal_context_124.py","official guide acquisition, exact current target and actual-file transfer compliance"),
@@ -2446,8 +2449,7 @@ def main() -> int:
                              ("test_preproduction_12915.py","early corrections and optional empty supplement lists"),
                              ("test_review_reconsideration_129.py","explicit independent reconsideration without science drift or report overwrite"),
                              ("test_review_responsibilities_129.py","author package confirmation remains separate from mandatory independent final audit")):
-            current = subprocess.run([sys.executable,str(ROOT/"tools"/script)],
-                                     capture_output=True,text=True,encoding="utf-8",errors="replace")
+            current = run_suite(script)
             record(label,current.returncode==0,(current.stdout+current.stderr)[-1800:].strip())
     finally:
         if args.keep or args.workdir:
@@ -2466,6 +2468,8 @@ def main() -> int:
         for name, _, detail in failed:
             print(f"  FAIL  {name}  {detail}")
         return 2
+    print("Slowest regression suites (seconds): " + ", ".join(
+        f"{name}={seconds:.2f}" for name,seconds in sorted(suite_times.items(), key=lambda row:row[1], reverse=True)[:8]))
     print("selftest: OK")
     return 0
 

@@ -15,12 +15,21 @@ def snapshot(project: Path) -> dict[str, str]:
     # No patient data, external data sources or full-text library rereads. The review's
     # selected inputs separately bind any full texts actually supplied to the reviewer.
     files = {}
+    from .revision import _regular_files
     for root in ROOTS:
-        for path in (project / root).rglob("*"):
-            if (path.is_file() and not any(part in SKIP for part in path.relative_to(project).parts)
-                    and not path.name.startswith("~$") and path.suffix.lower() not in {".pyc", ".log", ".tmp"}):
-                rel = path.relative_to(project).as_posix()
-                files[rel] = _sha256(_safe_path(project, rel)[1])
+        directory = project / root
+        if directory.is_symlink() or directory.is_junction():
+            raise ValueError("Independent review source cannot be a linked directory: " + root)
+        if not directory.is_dir():
+            continue
+        links = set()
+        for path, relative, _ in _regular_files(directory, skip=lambda rel, name: name in SKIP,
+                include_file=lambda rel: not Path(rel).name.startswith("~$") and Path(rel).suffix.lower() not in {".pyc", ".log", ".tmp"},
+                skipped_links=links):
+            rel = f"{root}/{relative}"
+            files[rel] = _sha256(_safe_path(project, rel)[1])
+        if links:
+            raise ValueError("Independent review source contains unbound links: " + ", ".join(sorted(links)[:8]))
     return files
 
 

@@ -71,11 +71,26 @@ class Receipts:
             self.old = {}
         self.new = {}
         self.reused = 0
-        # Once per invocation; changes to any implementation invalidate old receipts.
+        self._engine = None
+
+    @property
+    def engine(self):
+        # Missing-output/live-only stages need no cache identity or engine rescan.
+        # Once actually used, every implementation byte still binds the receipt.
+        if self._engine is None:
+            self._engine = self._read_engine()
+        return self._engine
+
+    @engine.setter
+    def engine(self, value):
+        self._engine = value
+
+    def _read_engine(self):
         self.engine = {p.relative_to(paths.repo_root()).as_posix(): _sha256(p)
                        for folder in ("tools", "pipeline", "reference")
                        for p in (paths.repo_root() / folder).rglob("*")
                        if p.is_file() and p.suffix.lower() in {".py", ".r", ".toml", ".md"}}
+        return self._engine
 
     def identity(self, stage, spec):
         if spec.get("check") not in INPUTS or spec.get("live", False):

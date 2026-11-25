@@ -1,4 +1,4 @@
-"""Isolated behavioral tests for borrowed concepts, not executions of Kiro code."""
+"""Synthetic regressions for executed analysis, selective replay and article identity."""
 import json
 import os
 from pathlib import Path
@@ -19,7 +19,7 @@ from wfcore.state import State
 ROOT = Path(__file__).resolve().parents[1]
 
 
-class AdoptionTests(unittest.TestCase):
+class AnalysisReplayTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="medpaper-adoption-")
         self.addCleanup(self.tmp.cleanup)

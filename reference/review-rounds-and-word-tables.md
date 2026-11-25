@@ -4,10 +4,9 @@ v1.13: first review and changed science use these rounds. Proven post-approval p
 changes follow `content-aware-amendments.md`: no new review round or re-confirmation, but
 actual scoped checks/visual QA and an explicit presentation delta.
 
-Adapted from user-maintained Kiro v1.8.1, commit
-`1c49c93b9899368811849867ae382ed86c691229` (retrieved 2026-10-17).
-Codex uses its actual subagent API, project paths, scoped revisions and build receipts;
-Kiro agent names/configuration are not executable Codex APIs.
+Codex uses the available native subagent tool, explicit project paths, scoped revisions
+and build receipts. A reviewer is an actual separate invocation with a frozen input set.
+A role name in prose or a configuration file never counts as an independent review.
 
 ## One round, one report to the user, one question
 

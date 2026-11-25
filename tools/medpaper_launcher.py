@@ -21,7 +21,16 @@ ARCHIVE_ROOT = "medpaper-codex"
 
 
 def is_pipeline(path: Path) -> bool:
-    return (path / "pipeline" / "pipeline.toml").is_file() and (path / "tools" / "wf.py").is_file()
+    definition = path / "pipeline/pipeline.toml"
+    skill = path / ".agents/skills/medpaper-codex-pipeline/SKILL.md"
+    if not definition.is_file() or not (path / "tools/wf.py").is_file() or not skill.is_file():
+        return False
+    try:
+        meta = tomllib.loads(definition.read_text(encoding="utf-8")).get("meta", {})
+        return (meta.get("name") == "medpaper" and meta.get("runtime", "codex") == "codex" and
+                "name: medpaper-codex-pipeline" in skill.read_text(encoding="utf-8").splitlines())
+    except (OSError, ValueError):
+        return False
 
 
 def pipeline_version(path: Path) -> str:
@@ -45,7 +54,7 @@ def safe_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPa
     members: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
     for info in zf.infolist():
         name = PurePosixPath(info.filename)
-        if name.is_absolute() or ".." in name.parts:
+        if name.is_absolute() or ".." in name.parts or any(":" in part or "\\" in part for part in name.parts):
             raise RuntimeError(f"unsafe archive member: {info.filename}")
         if not name.parts or name.parts[0] != ARCHIVE_ROOT:
             raise RuntimeError(f"unexpected archive root: {info.filename}")
@@ -92,8 +101,11 @@ def extract_new(workspace: Path) -> None:
 
 def refresh_existing(workspace: Path) -> bool:
     """Replace only bundled engine files; preserve project data, venv, git and extras."""
+    if not is_pipeline(workspace):
+        raise RuntimeError("The selected directory is not a recognized Codex medpaper workspace; no files were changed")
     installed = pipeline_version(workspace)
     baseline=workspace/".medpaper-engine.json"
+    previous_files = {}
     if baseline.is_file():
         try: manifest=json.loads(baseline.read_text(encoding="utf-8"))
         except (ValueError,UnicodeError) as exc: raise RuntimeError("Installed engine baseline is unreadable; preserve the workspace for explicit maintenance") from exc
@@ -103,8 +115,17 @@ def refresh_existing(workspace: Path) -> bool:
             part=PurePosixPath(relative); file=(workspace/part).resolve()
             if part.is_absolute() or ".." in part.parts or not file.is_relative_to(workspace.resolve()) or not file.is_file() or hashlib.sha256(file.read_bytes()).hexdigest()!=expected:
                 raise RuntimeError("Installed engine was modified; preserve it and report the maintenance defect before upgrade: "+relative)
+        previous_files = manifest["files"]
     bundled = bundled_version()
     if installed == bundled:
+        return False
+    try:
+        installed_key = tuple(int(n) for n in installed.split("-")[0].split("."))
+        bundled_key = tuple(int(n) for n in bundled.split("-")[0].split("."))
+    except ValueError as exc:
+        raise RuntimeError("Engine version cannot be compared; maintain it explicitly instead of guessing an upgrade") from exc
+    if installed_key > bundled_key:
+        print(f"preserved newer project engine {installed}; global bundle is {bundled}")
         return False
     temp_root = Path(tempfile.mkdtemp(prefix=".medpaper-refresh-", dir=workspace.parent))
     try:
@@ -138,9 +159,25 @@ def refresh_existing(workspace: Path) -> bool:
             if destination.is_dir():
                 raise RuntimeError(f"engine file conflicts with an existing directory: {destination}")
             updates.append((source, destination))
+        # Retire only files owned by the previous verified release. This removes old
+        # execution/test entrypoints after a rename without deleting user helpers.
+        incoming = {source.relative_to(temp_root).as_posix() for source, _ in updates}
+        retired = []
+        for relative, expected in previous_files.items():
+            if relative in incoming:
+                continue
+            if not (relative.startswith(("tools/", "pipeline/", "reference/", ".agents/")) or
+                    relative in {"AGENTS.md", "bootstrap.py", "requirements.txt"}):
+                raise RuntimeError("Unrecognized engine-owned retirement path: " + relative)
+            target = (workspace / relative).resolve()
+            if not target.is_relative_to(workspace_resolved) or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
+                raise RuntimeError("Obsolete managed file changed during refresh; preserve and review: " + relative)
+            retired.append(target)
         for source, destination in updates:
             destination.parent.mkdir(parents=True, exist_ok=True)
             source.replace(destination)
+        for target in retired:
+            target.unlink()
         print(f"updated bundled medpaper engine {installed} -> {bundled}; project data preserved")
         return True
     finally:
@@ -160,7 +197,7 @@ def run_pipeline(workspace: Path, no_bootstrap: bool, refreshed: bool = False) -
     elif refreshed:
         if not uv:
             raise RuntimeError("uv was not found on PATH; it is required to refresh pinned dependencies")
-        command = [uv, "run", "--python", "3.13", "python", "bootstrap.py", "--skip-selftest"]
+        command = [uv, "run", "--python", "3.13", "python", "bootstrap.py"]
     else:
         command = [str(venv_python), "tools/wf.py", "status"]
     print(f"medpaper workspace: {workspace}")
