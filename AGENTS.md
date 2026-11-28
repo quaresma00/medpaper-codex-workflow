@@ -82,7 +82,9 @@ references each own their topic; this policy contains no historical supersession
   Let the scientific question and reader tasks determine references/displays, not universal quotas,
   cost or a minimum viable set. Never pad references or weaken a target to pass. Applicable
   selection is main Figure 1 with real units/branches; show the population, primary findings
-  and necessary comparisons. Resolve heading structure and display purposes before drafting.
+  and necessary comparisons. Built-in plot types and recipes are optional implementations,
+  not a closed menu: choose layout and the appropriate R package from actual comparators and
+  current results. Resolve heading structure and display purposes before drafting.
 - Write a medical paper for readers: design, population, comparison, outcome, magnitude and
   uncertainty. Preserve legitimate statistical terminology, prespecification timing and
   missing/nonestimable/unbounded distinctions. Technical flags and language patterns are
@@ -95,7 +97,8 @@ references each own their topic; this policy contains no historical supersession
   baseline P values are not a default. New medical figures default to R; processing may use
   Python. Use the managed R renderer and approved results, preserve R source beside vector PDF,
   and inspect actual PNG/PDF. Missing R dependencies need repair, not silent Python fallback.
-  Preserve already-approved Python figures; justified Python exceptions use Tavotto, never R.
+  Preserve already-approved Python figures; edit their producing source, render and inspect
+  affected outputs through the same source-bound quality path. No external editor is required.
   Independent A/B tags belong at panel upper-left corners, separate from clinical titles.
   Figures have no subtitles, including composite/panel subtitles. Keep only concise medical
   labels and necessary decoding/statistical marks inside the image; explanation belongs in

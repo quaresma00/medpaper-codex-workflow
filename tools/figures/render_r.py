@@ -99,7 +99,8 @@ def _render(project, figure_id, timeout=180):
         if os.name == "nt":
             env.update({"LC_ALL": "C", "LANG": "C"})
         expression = ("local({ a <- Sys.getenv('MEDPAPER_RENV_ACTIVATE'); "
-                      "if(nzchar(a)) source(a, local=.GlobalEnv); options(warn=2); "
+                      "if(nzchar(a)) source(a, local=.GlobalEnv); "
+                      "options(warn=2, device=function(file=NULL, ...) grDevices::pdf(file=file, ...)); "
                       "sys.source(Sys.getenv('MEDPAPER_FIGURE_SCRIPT'), envir=.GlobalEnv) })")
         from wfcore.execution import run_logged
         process = run_logged([rscript,"--vanilla","--encoding=UTF-8","-e",expression],

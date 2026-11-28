@@ -21,6 +21,10 @@ If this study has fewer main figures than the comparator median, explain actual 
 differences and reader-task coverage in count_comparison. Cost, convenience and a generic
 claim that2–3 figures are enough do not justify an otherwise thin Original article.
 New statistical graphics default to managed R; record a real exception for Python.
+Choose types, panel structure and implementation from those real reader tasks and comparators.
+Built-in recipes are optional starting points, not the permitted scope of medical graphics.
+When no registered type fits, describe the actual display and its required scientific elements
+in the existing plan; never change data or add analyses to fit an available template.
 
 Write substantive legends/captions that decode the actual display without repeating Results.
 No magic word such as "footnote" certifies notes: S10 inspects every real workbook's notes.

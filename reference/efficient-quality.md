@@ -9,7 +9,7 @@ leave dependants pending. Continue unblocked work through stage boundaries.
 |---|---|
 | S06 scientific convergence and S07 prototype schema | Sections below |
 | Actual medical text/table/figure acceptance | medical-reader-presentation.md and project-benchmarking.md |
-| R production or a justified Matplotlib/Tavotto exception | r-first.md |
+| R production or an approved Python figure | r-first.md |
 | Feedback batch, affected owners and closure | rework-routing.md |
 | Approved content or author-edited Word | content-aware-amendments.md |
 | Real build sources, migration and incremental checks | source-aligned-validation.md |

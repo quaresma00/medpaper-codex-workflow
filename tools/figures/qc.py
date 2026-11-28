@@ -217,6 +217,8 @@ def _qc_figure(entry: dict, tgt: dict, arch_reg: dict | None = None, project: Pa
         else f"{tiff_rel or '(none declared)'} missing - retain a vector PDF or existing TIFF master")
 
     archetype = entry.get("archetype")
+    from wfcore.checks.artifacts import legacy_other_reading
+    custom_required = archetype == "other" and not legacy_other_reading(project, entry)
     elements_found: dict = {}
     sidecar = project / "05_figures" / "qc" / f"{Path(png_rel).stem}.artist.json"
     if sidecar.exists():
@@ -261,13 +263,19 @@ def _qc_figure(entry: dict, tgt: dict, arch_reg: dict | None = None, project: Pa
                     problems.append(str(exc))
             add("r_render_provenance", not problems, "; ".join(problems) or "R script, result inputs and rendered outputs match")
             mf, ml = art.get("min_font_pt"), art.get("min_line_pt")
-            add("min_font_size", mf is not None and mf >= float(tgt.get("figure_font_pt_min", 6)),
-                f"SVG measured minimum font {mf} pt")
+            def measurement(name, value, passed, detail, reading_key):
+                add(name, value is not None and passed, detail, severity="warn" if value is None else "fail")
+                if value is None:
+                    checks[-1].update(status="not_verifiable", reading_key=reading_key,
+                                      detail=detail + "; inspect actual rendering and record inapplicability only when there is genuinely no relevant text/stroke")
+            measurement("min_font_size", mf, mf is not None and mf >= float(tgt.get("figure_font_pt_min", 6)),
+                        f"SVG measured minimum font {mf} pt", "font_readability")
             if tgt.get("figure_font_pt_max") is not None:
                 maximum=art.get("max_font_pt")
-                add("max_font_size",maximum is not None and maximum<=float(tgt["figure_font_pt_max"]),f"Measured maximum font {maximum} pt")
-            add("min_line_width", ml is not None and ml >= float(tgt.get("figure_line_pt_min", .5)),
-                f"SVG measured minimum stroke {ml} pt")
+                measurement("max_font_size", maximum, maximum is not None and maximum<=float(tgt["figure_font_pt_max"]),
+                            f"Measured maximum font {maximum} pt", "font_readability")
+            measurement("min_line_width", ml, ml is not None and ml >= float(tgt.get("figure_line_pt_min", .5)),
+                        f"SVG measured minimum stroke {ml} pt", "stroke_readability")
             add("r_text_canvas_bounds", not art.get("text_clipped_at_edge"),
                 f"{len(art.get('text_clipped_at_edge', []))} text boxes exceed canvas (conservative height estimate)")
             add("r_text_box_collisions", not art.get("r_text_box_collisions"),
@@ -280,9 +288,10 @@ def _qc_figure(entry: dict, tgt: dict, arch_reg: dict | None = None, project: Pa
                     not_applicable = _km_censoring_exception(project, entry, art)
                 except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
                     add("km_censoring_context", False, str(exc))
-                checks.extend(_archetype_checks(archetype, elements_found, arch_reg, not_applicable))
+                checks.extend(_archetype_checks(archetype, elements_found, arch_reg, not_applicable, entry=entry, custom_required=custom_required))
             blocking = [c for c in checks if not c["ok"] and c["severity"] == "fail"]
             return {"id": fid, "png": png_rel, "engine": "R", "archetype": archetype,
+                    "element_reading_version": 1,
                     "width_class": width_class, "pixels": [w_px, h_px], "effective_dpi": round(eff_dpi, 1),
                     "checks": checks, "ok": not blocking, "visual_reviewed": False,
                     "png_sha256": _sha256(png)}
@@ -330,7 +339,7 @@ def _qc_figure(entry: dict, tgt: dict, arch_reg: dict | None = None, project: Pa
             add("bar_baseline_zero", bool(base.get("found")), base.get("evidence", ""))
 
         if archetype and arch_reg:
-            checks.extend(_archetype_checks(archetype, elements_found, arch_reg))
+            checks.extend(_archetype_checks(archetype, elements_found, arch_reg, entry=entry, custom_required=custom_required))
     else:
         add("artist_audit_present", False,
             f"no sidecar at 05_figures/qc/{Path(png_rel).stem}.artist.json - "
@@ -340,6 +349,7 @@ def _qc_figure(entry: dict, tgt: dict, arch_reg: dict | None = None, project: Pa
     blocking = [c for c in checks if not c["ok"] and c["severity"] == "fail"]
     return {
         "id": fid,
+        "element_reading_version": 1,
         "png": png_rel,
         "archetype": archetype,
         "width_class": width_class,
@@ -381,13 +391,16 @@ def _km_censoring_exception(project, entry, art):
     return {"censoring_marks": f"N/A: {values[0]} {counts['counting_unit']}, all events and zero censored; current source {rel}{ref['pointer']}"}
 
 
-def _archetype_checks(archetype: str, found: dict, reg: dict, not_applicable=None) -> list[dict]:
+def _archetype_checks(archetype: str, found: dict, reg: dict, not_applicable=None, *, entry=None, custom_required=False) -> list[dict]:
     """Mandatory-element checks for the declared chart type."""
     spec = (reg.get("archetype") or {}).get(archetype)
+    from wfcore.checks.artifacts import figure_requirements
+    try:
+        requirements = figure_requirements(entry or {}, custom_required=spec is None or (archetype == "other" and custom_required))
+    except (ValueError, TypeError, AttributeError) as exc:
+        return [{"name": "project_display_requirements", "ok": False, "severity": "fail", "detail": str(exc)}]
     if spec is None:
-        return [{"name": "archetype_known", "ok": False, "severity": "fail",
-                 "detail": f"'{archetype}' is not in reference/archetypes.toml "
-                           f"(known: {', '.join(sorted((reg.get('archetype') or {})))})"}]
+        spec = {"label": "Project-defined display", "universal_exempt": (reg.get("meta") or {}).get("universal_requires", [])}
     out = [{"name": "archetype_known", "ok": True, "severity": "fail",
             "detail": f"{archetype}: {spec.get('label', '')}"}]
 
@@ -399,16 +412,22 @@ def _archetype_checks(archetype: str, found: dict, reg: dict, not_applicable=Non
                         "detail": not_applicable[key], "not_applicable": True})
             continue
         rec = found.get(key)
-        if rec is None:
+        if rec is None or rec.get("status") == "not_verifiable" or rec.get("found") is None:
             out.append({"name": f"element:{key}", "ok": False, "severity": "warn",
-                        "detail": f"no detector for '{key}' - check it by eye"})
+                        "status": "not_verifiable", "reading_key": key,
+                        "detail": f"'{key}' requires source-bound reading of the actual render; " + (rec or {}).get("evidence", "no reliable detector")})
             continue
         out.append({"name": f"element:{key}", "ok": bool(rec.get("found")),
                     "severity": "fail",
                     "detail": (rec.get("evidence", "") if rec.get("found")
                                else f"MISSING for a {archetype} figure. {rec.get('evidence', '')}")})
     for key in spec.get("forbids", []):
-        rec = found.get(key) or {}
+        rec = found.get(key)
+        if rec is None or rec.get("status") == "not_verifiable" or rec.get("found") is None:
+            out.append({"name": f"forbidden:{key}", "ok": False, "severity": "warn",
+                        "status": "not_verifiable", "reading_key": "absent_" + key,
+                        "detail": f"Inspect the actual render to establish absence of {key}"})
+            continue
         out.append({"name": f"forbidden:{key}", "ok": not rec.get("found"),
                     "severity": "fail",
                     "detail": rec.get("evidence", "") or "absent, as required"})
@@ -427,6 +446,10 @@ def _archetype_checks(archetype: str, found: dict, reg: dict, not_applicable=Non
         out.append({"name": "archetype_advisory", "ok": False, "severity": "warn",
                     "detail": f"{archetype} - " + "; ".join(bits)
                               + (f" | {note[0]}" if note else "")})
+    for key, description in requirements.items():
+        out.append({"name": f"project_requirement:{key}", "ok": False, "severity": "warn",
+                    "status": "not_verifiable", "reading_key": key,
+                    "detail": "Inspect the benchmarked project requirement: " + description})
     return out
 
 

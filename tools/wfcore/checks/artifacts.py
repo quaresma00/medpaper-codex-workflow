@@ -82,6 +82,53 @@ def _plan_ids(plan: dict) -> set[str]:
     return ids
 
 
+def figure_requirements(entry, *, custom_required=False):
+    """Project display choices belong in the existing, benchmarked reader contract."""
+    requirements = entry.get("reader_contract", {}).get("display_requirements", {})
+    if not isinstance(requirements, dict) or any(
+            not isinstance(key, str) or not re.fullmatch(r"[a-z][a-z0-9_]{1,63}", key)
+            or not isinstance(value, str) or len(value.strip()) < 12
+            or value.strip().casefold() in {"not applicable", "not required", "all checked"}
+            for key, value in requirements.items()):
+        raise ValueError("reader_contract.display_requirements must map stable short keys to specific actual display content")
+    if custom_required and (not requirements or len(str(entry.get("archetype_rationale", "")).strip()) < 20):
+        raise ValueError("Project-defined figures need comparator-informed archetype_rationale and concrete reader_contract.display_requirements")
+    return requirements
+
+
+def legacy_other_reading(project, entry, state=None):
+    """Only an actual unchanged old production reading preserves the old contract.
+
+    An old project version is not permission for newly drawn/custom figures to
+    omit their requirements. All paths here are existing evidence, never created.
+    """
+    if entry.get("archetype") != "other": return False
+    from ..state import State, version_tuple
+    from ..readiness import load
+    from ..packagefreeze import _safe_path, _sha256
+    from ..benchmark import contract_hash
+    try:
+        if state is None:
+            state = State(project)
+            if not state.exists(): return False
+            state.load()
+        if version_tuple(str(state.data.get("engine_pin", "0"))) >= (1, 33, 0) or not state.is_done("S11_figures"):
+            return False
+        old = next((row for row in load(project, QC).get("figures", []) if row.get("id") == entry["id"]), {})
+        if (not old.get("visual_reviewed") or old.get("archetype") != "other" or "element_reading_version" in old
+                or any(row.get("severity", "fail") == "fail" and not row.get("ok") for row in old.get("checks", []))):
+            return False
+        row = load(project, "01_protocol/display_review.json").get("final_reviews", {}).get(entry["id"], {})
+        _, path = _safe_path(project, entry["file"])
+        _, preview = _safe_path(project, row.get("rendered_preview", ""))
+        return (row.get("verdict") == "PASS" and row.get("reviewed_file") == entry["file"]
+                and row.get("sha256") == _sha256(path) and row.get("rendered_sha256") == _sha256(preview)
+                and row.get("contract_hash") == contract_hash(entry)
+                and row.get("source_hashes") == {rel: _sha256(_safe_path(project, rel)[1]) for rel in entry.get("source_results", [])})
+    except (OSError, ValueError, TypeError, KeyError, StopIteration):
+        return False
+
+
 # ---------------------------------------------------------------------------
 @check("artifact_plan_sane")
 def artifact_plan_sane(ctx: Ctx) -> Result:
@@ -131,10 +178,15 @@ def artifact_plan_sane(ctx: Ctx) -> Result:
             arch = e.get("archetype")
             if not arch:
                 problems.append(f"{tag}: missing 'archetype' (see reference/archetypes.toml)")
-            elif arch not in _known_archetypes():
-                problems.append(f"{tag}: archetype '{arch}' is not in reference/archetypes.toml")
-            elif arch == "other" and not e.get("archetype_rationale"):
-                problems.append(f"{tag}: archetype 'other' requires 'archetype_rationale'")
+            else:
+                custom = arch not in _known_archetypes() or (arch == "other" and
+                         not legacy_other_reading(ctx.project, e, ctx.state))
+                try:
+                    figure_requirements(e, custom_required=custom)
+                except (ValueError, TypeError, AttributeError) as exc:
+                    problems.append(f"{tag}: {exc}")
+                if arch == "other" and not e.get("archetype_rationale"):
+                    problems.append(f"{tag}: archetype 'other' requires 'archetype_rationale'")
 
     # supplementary tables share one workbook, distinct sheets
     supp = plan.get("supp_tables", [])
@@ -553,6 +605,7 @@ def figures_qc_pass(ctx: Ctx) -> Result:
             problems.append(f"{eid}: failing {', '.join(failed)}")
         if not f.get("visual_reviewed"):
             problems.append(f"{eid}: never visually reviewed (deterministic QC alone is not enough)")
+        actual = f
         if str(e.get("script", "")).casefold().endswith(".r"):
             from ..packagefreeze import _sha256, _safe_path
             _, png = _safe_path(ctx.project, e["file"])
@@ -565,6 +618,29 @@ def figures_qc_pass(ctx: Ctx) -> Result:
                 return Result(False,"figures_qc_pass",actual["checks"][0]["detail"])
             if actual.get("engine") != "R" or not actual["ok"]:
                 problems.append(f"{eid}: current R output/source QC failed")
+        else:
+            # Derive unknown/custom requirements from the current type and actual
+            # sidecar, not a hand-edited list of passing QC checks.
+            from figures.qc import _archetype_checks, load_archetypes
+            from pathlib import Path
+            sidecar = ctx.project / "05_figures/qc" / (Path(e["file"]).stem + ".artist.json")
+            art = json.loads(sidecar.read_text(encoding="utf-8")) if sidecar.is_file() else {}
+            custom_required = e.get("archetype") == "other" and not legacy_other_reading(ctx.project, e, ctx.state)
+            type_checks = _archetype_checks(e.get("archetype"), art.get("elements", {}), load_archetypes(), entry=e,
+                                           custom_required=custom_required)
+            actual = {"checks": type_checks}
+            if any(c["severity"] == "fail" and not c["ok"] for c in type_checks):
+                problems.append(f"{eid}: current figure type/source requirements failed")
+        pending = {row["reading_key"] for row in actual.get("checks", [])
+                   if row.get("status") == "not_verifiable" and row.get("reading_key")}
+        from ..state import version_tuple
+        historical = (version_tuple(str(ctx.state.data.get("engine_pin", "0"))) < (1, 33, 0)
+                      and ctx.state.is_done("S11_figures") and e.get("archetype") in _known_archetypes()
+                      and not e.get("reader_contract", {}).get("display_requirements")
+                      and "element_reading_version" not in f
+                      and not any(c.get("status") == "not_verifiable" for c in f.get("checks", [])))
+        if pending and not historical:
+            problems.extend(_element_reading_problems(ctx.project, e, pending))
     if problems:
         return Result(
             False,
@@ -576,6 +652,37 @@ def figures_qc_pass(ctx: Ctx) -> Result:
             ],
         )
     return Result(True, "figures_qc_pass", f"{len(figs)} figure(s) pass QC and were visually reviewed")
+
+
+def _element_reading_problems(project, entry, pending):
+    """Use the existing actual display reading; no generic waiver or second report."""
+    from ..readiness import load
+    from ..packagefreeze import _safe_path, _sha256
+    from ..benchmark import contract_hash
+    key = entry["id"]
+    try:
+        row = load(project, "01_protocol/display_review.json").get("final_reviews", {}).get(key, {})
+        rel, figure = _safe_path(project, entry["file"])
+        preview_rel, preview = _safe_path(project, row.get("rendered_preview", ""))
+        sources = {rel: _sha256(_safe_path(project, rel)[1]) for rel in entry.get("source_results", [])}
+        if (row.get("reviewed_file") != rel or row.get("sha256") != _sha256(figure)
+                or preview.suffix.lower() not in {".png", ".pdf", ".svg"}
+                or row.get("rendered_sha256") != _sha256(preview)
+                or row.get("source_hashes") != sources or row.get("contract_hash") != contract_hash(entry)
+                or row.get("verdict") != "PASS"):
+            raise ValueError("actual figure, preview, results and reader contract need the same current production reading")
+        def concrete(value):
+            return isinstance(value, str) and len(value.strip()) >= 8 and not re.fullmatch(
+                r"(?:pass|true|checked|present|reviewed|all correct|not applicable)[.! ]*", value, re.I)
+        readings = row.get("element_reading", {})
+        if not isinstance(readings, dict): raise ValueError("element_reading must contain actual located observations")
+        missing = [name for name in sorted(pending) if not isinstance(readings.get(name), dict)
+                   or not concrete(readings[name].get("locator")) or not concrete(readings[name].get("observation"))]
+        if missing:
+            return [f"{key}: actual element_reading location/observation required for " + ", ".join(missing)]
+        return []
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        return [f"{key}: unresolved non-mechanical display requirements: {exc}"]
 
 
 @check("bundle_complete")

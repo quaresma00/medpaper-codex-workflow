@@ -99,9 +99,18 @@ medpaper_bar_zero <- function(built, geom_names) {
   TRUE
 }
 
+medpaper_structure_known <- function(plot) {
+  # Patchwork wrappers inherit ggplot but their built GeomBlank is only a
+  # placeholder for the real grid content. Never call that complete coverage.
+  if (!inherits(plot, "ggplot") || inherits(plot, c("wrapped_patch", "patch", "spacer"))) return(FALSE)
+  if (inherits(plot, "patchwork") && length(plot$patches$plots))
+    return(all(vapply(plot$patches$plots, medpaper_structure_known, logical(1))))
+  TRUE
+}
+
 medpaper_layers <- function(plot) {
   # Observe ggplot's built layers, not user-supplied booleans for mandatory elements.
-  if (!inherits(plot, "ggplot")) return(NULL)
+  if (!medpaper_structure_known(plot)) return(NULL)
   built <- ggplot2::ggplot_build(plot)
   geom_names <- vapply(built$plot$layers, function(x) class(x$geom)[1], character(1))
   summary <- lapply(seq_along(geom_names), function(i) {
@@ -206,6 +215,10 @@ medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 60
   metadata <- list(schema_version = 1L, engine = "R", width_class = width,
                    size_mm = c(unname(widths[width]), height_mm), dpi = dpi,
                    text_roles = text_roles,
+                   structure_coverage = list(components = length(panels),
+                     ggplot_components = sum(vapply(panels, medpaper_structure_known, logical(1))),
+                     complete = medpaper_structure_known(plot) && length(panels) > 0L &&
+                       all(vapply(panels, medpaper_structure_known, logical(1)))),
                    panels = Filter(Negate(is.null), lapply(panels, medpaper_layers)),
                    r_version = R.version.string,
                    packages = setNames(lapply(c("ggplot2", "jsonlite", "ragg", "svglite", "systemfonts"),

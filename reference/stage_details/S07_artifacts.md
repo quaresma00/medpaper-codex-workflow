@@ -84,19 +84,23 @@ first keep panels from filling up with explanatory text later.
    Declare table `script` paths too, and additional project-specific file consumers in
    top-level `dependencies: [{"file": "...", "source_files": ["..."]}]` when needed.
 
-3. **Declare each figure's archetype.** Pick it from `reference/archetypes.toml` and read
-   that entry before planning the figure - it lists the elements that chart type must have,
-   and S11 checks the rendered figure for them. Choosing `km_survival` commits you to a
-   number-at-risk table and censoring marks; choosing `histopathology` commits you to a
-   physical scale bar. Pick the archetype that matches what the data needs, then accept its
-   requirements. `other` is available but demands an `archetype_rationale`, and it turns off
-   the domain checks, so prefer a real archetype.
+3. **Describe the figure the study actually needs.** Decide its clinical role and layout
+   from the benchmark before selecting an implementation. Use a fitting type from
+   `reference/archetypes.toml` where available; this registry is not a closed plotting menu.
+   Keep necessary scientific elements: actual censoring/risk information for survival plots,
+   a physical scale for microscopy, and meaningful uncertainty and units where applicable.
+   For a project-specific type or `other`, supply `archetype_rationale` and specific
+   `reader_contract.display_requirements` in the same plan. Do not invent axes for a
+   coordinate-free diagram or add a statistical test to satisfy a recipe. Type names or
+   automated element detections never replace reading the actual plot; S11 binds explicit
+   observations for elements that its detector cannot verify.
 4. **Legends.** Write `project/05_figures/legends.md`, one compact block per figure, each
    headed `Figure N.` / `Figure S1.` Use medical-journal form: a brief descriptive title;
    one clause or sentence per panel; only essential visual encodings; sample size/error-bar
    definition/statistical test only when the figure cannot be interpreted without it; then
-   a short abbreviations clause when needed. Target 40-140 words and never exceed the
-   configured 180-word ceiling. Describe what is drawn and how to decode it; do not state
+   a short abbreviations clause when needed. Keep legends concise; configured word budgets
+   are advisory unless the current journal explicitly sets a limit. Preserve information
+   necessary to decode the figure. Describe what is drawn and how to decode it; do not state
    which group was higher or lower, repeat effect estimates, or retell the Results.
    Do not repeat cohort acquisition, complete model specification, software versions,
    interpretation, numerical Results or generic caveats already stated elsewhere. The file

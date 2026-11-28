@@ -1,8 +1,9 @@
 # ==============================================================================
 # Medical figure archetype registry
 # ==============================================================================
-# Every figure in an artifact plan declares an `archetype`. S11 then checks the
-# rendered figure for that archetype's mandatory elements.
+# Optional type-specific checks, not a closed catalogue of permitted figures.
+# The project benchmark and scientific question determine the figure first. A
+# project-defined type records its actual display requirements in reader_contract.
 #
 # `requires`  elements detected from the live figure object; a missing one FAILS the gate.
 # `advisory`  elements that code cannot reliably detect; reported, never blocking.
@@ -108,7 +109,7 @@ notes = """Null-effect line at 1.0 for ratio measures, 0.0 for differences. Log 
 Label which side favours which arm. For a meta-analysis show the summary diamond and I-squared."""
 
 [archetype.roc_curve]
-label = "ROC or precision-recall curve"
+label = "Receiver operating characteristic curve"
 domain = "Trials and evidence"
 use_for = "Diagnostic accuracy, clinical risk-prediction discrimination"
 requires = ["reference_diagonal", "legend_present", "figure_statistics", "equal_axes_limits"]
@@ -118,12 +119,37 @@ If a threshold is used clinically, mark that operating point.
 For imbalanced outcomes add the precision-recall curve; AUROC alone flatters the model."""
 
 [archetype.nomogram_calibration]
-label = "Nomogram or calibration curve"
+label = "Legacy calibration curve (use calibration_curve for new plans)"
 domain = "Trials and evidence"
 use_for = "Prognostic scoring systems, model calibration"
 requires = ["reference_diagonal"]
 advisory = ["bootstrap_corrected_curve", "predicted_risk_distribution", "brier_or_slope"]
-notes = "Calibration needs the 45-degree ideal line, the bootstrap-corrected curve, and the distribution of predicted risk beneath."
+notes = "Compatibility for existing calibration plots. A nomogram is a different display: use nomogram and inspect its actual scales; do not add a diagonal. Calibration uncertainty and correction depend on the approved analysis."
+
+[archetype.precision_recall]
+label = "Precision-recall curve"
+domain = "Clinical prediction"
+use_for = "Approved discrimination estimates, especially for an uncommon outcome"
+requires = ["curve_line"]
+advisory = ["prevalence_baseline", "average_precision_or_pr_auc", "validation_population"]
+notes = "Use recall and precision axes. A no-skill reference, when used, is the outcome prevalence, not the ROC chance diagonal. Report only already-computed metrics and their actual interpretation."
+
+[archetype.calibration_curve]
+label = "Calibration curve"
+domain = "Clinical prediction"
+use_for = "Agreement of predicted and observed risk in the stated validation population"
+requires = ["reference_diagonal"]
+advisory = ["uncertainty", "predicted_risk_distribution", "brier_or_slope"]
+notes = "The diagonal denotes ideal predicted-observed agreement. Use the approved calibration method and uncertainty; a new smoother or bootstrap is not part of plotting."
+
+[archetype.nomogram]
+label = "Clinical nomogram"
+domain = "Clinical prediction"
+use_for = "A justified display of an approved model's predictors, points and outcome scale"
+universal_exempt = ["axis_labels"]
+requires = ["nomogram_scales"]
+advisory = ["prediction_horizon", "clinical_units"]
+notes = "Inspect actual predictor, points and outcome scales against the approved model. Conventional x/y labels and a calibration diagonal do not belong to every nomogram."
 
 [archetype.bland_altman]
 label = "Bland-Altman agreement plot"
@@ -185,6 +211,7 @@ notes = "Genome-wide significance line at P = 5e-8, drawn and labelled. Alternat
 # Domain 5: blots and histopathology
 # ---------------------------------------------------------------------------
 [archetype.western_blot]
+universal_exempt = ["axis_labels"]
 label = "Cropped Western blot panel"
 domain = "Blots and imaging"
 use_for = "Protein expression"
@@ -195,6 +222,7 @@ target. Contrast adjusted linearly and uniformly across the whole image. Keep th
 journals ask for it. Splices must be visible and stated in the legend."""
 
 [archetype.histopathology]
+universal_exempt = ["axis_labels"]
 label = "Histopathology, IHC or immunofluorescence"
 domain = "Blots and imaging"
 use_for = "Tissue sections, staining, microscopy"
@@ -208,14 +236,16 @@ size. Label each channel with its dye and target. Outline any inset in the overv
 # Fallback
 # ---------------------------------------------------------------------------
 [archetype.other]
-label = "Other (justify in the artifact plan)"
+label = "Project-defined display"
+universal_exempt = ["axis_labels"]
 domain = "Other"
 use_for = "A figure that genuinely fits none of the archetypes above"
 requires = []
 advisory = []
-notes = """Using this bypasses archetype checking, so the artifact plan must carry an
-`archetype_rationale` field explaining why no archetype fits. Prefer a real archetype:
-that is where the domain rules live."""
+notes = """Describe the actual comparator-informed purpose in archetype_rationale and put
+specific requirements in reader_contract.display_requirements. Requirements are read from
+the actual rendered display; this is not a waiver of scientific or visual validation.
+No Cartesian axes are invented for an otherwise appropriate schematic or network."""
 
 # Clinical curve types: select only for an actual study question, not as a figure quota.
 [archetype.dose_response]

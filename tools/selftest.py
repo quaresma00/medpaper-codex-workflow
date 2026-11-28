@@ -125,6 +125,9 @@ def build_fixture(proj: Path) -> None:
                           "archetype": "other",
                           "archetype_rationale": "composite plate: panel A is a ROC curve, "
                                                  "panel B a box plot; no single archetype fits",
+                          "reader_contract": {"display_requirements": {
+                              "discrimination": "Panel A shows the receiver operating characteristic curve and chance reference.",
+                              "group_distribution": "Panel B shows grip-strength distributions for the two identified groups in kilograms."}},
                           "panels": ["A", "B"], "width": "double",
                           "script": "05_figures/code/fig1_primary.py",
                           "file": "05_figures/out/Figure1.png",
@@ -755,9 +758,15 @@ def run_archetypes(proj: Path) -> None:
     unknown = sorted({k for a in arches.values()
                       for k in list(a.get("requires", [])) + list(a.get("forbids", []))}
                      - set(el.DETECTORS))
-    record("every requires/forbids element has a detector", not unknown,
-           f"undetectable: {unknown}" if unknown else
-           f"{len(el.DETECTORS)} detectors cover all mandatory elements")
+    from figures.qc import _archetype_checks
+    pending = set()
+    for name in arches:
+        for row in _archetype_checks(name, {}, reg):
+            if row.get("status") == "not_verifiable":
+                pending.add(row["reading_key"].removeprefix("absent_"))
+    record("mandatory elements have a detector or explicit pending actual-reading path",
+           set(unknown) <= pending,
+           f"{len(el.DETECTORS)} detectors; manual source-bound readings: {unknown}")
     universal = reg.get("meta", {}).get("universal_requires", [])
     record("universal requires are detectable",
            all(u in el.DETECTORS for u in universal), f"{universal}")
@@ -858,9 +867,11 @@ def run_archetypes(proj: Path) -> None:
     record("figure without an archetype is rejected", not r.ok, r.detail[:90])
 
     plan["main_figures"][0]["archetype"] = "not_a_real_archetype"
+    contract = plan["main_figures"][0].pop("reader_contract")
     plan_path.write_text(json.dumps(plan, indent=2), encoding="utf-8")
     r = plan_check()
-    record("unknown archetype is rejected", not r.ok, r.detail[:90])
+    record("unregistered type without project requirements is rejected", not r.ok, r.detail[:90])
+    plan["main_figures"][0]["reader_contract"] = contract
 
     plan["main_figures"][0]["archetype"] = "other"
     plan["main_figures"][0].pop("archetype_rationale", None)
@@ -2405,7 +2416,8 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_integrity_efficiency_132.py","actual counts, bounded display reuse and true upload dependencies"),
+        for script,label in (("test_universal_figures_133.py","project-selected figure types and genuine reading of non-mechanical elements"),
+                             ("test_integrity_efficiency_132.py","actual counts, bounded display reuse and true upload dependencies"),
                              ("test_early_review_132.py","source-bound early review and genuine presentation correction closure"),
                              ("test_medical_outputs_132.py","actual supplementary PDF medical language and layout acceptance"),
                              ("test_wording_132.py","source-bound equivalent medical wording without scientific reset"),

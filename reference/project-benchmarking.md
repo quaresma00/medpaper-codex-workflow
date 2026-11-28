@@ -19,6 +19,13 @@ do not pretend the article was read, drop its role silently or substitute its ab
 Record main/supplement figure/table counts, citation ranges and the roles those citations and
 displays play. Judge whether the examples collectively cover this project's clinical story.
 Do not impose an arbitrary fixed count of project references/displays or imitate decoration.
+The benchmark decides clinical roles, suitable types, panel structure and main/supplement
+placement before choosing a plotting helper. It is not constrained to the engine's named
+archetypes or recipes. A specialized R package or a project-specific plot is appropriate when
+it communicates the source-supported finding better; keep its rationale in the same plan.
+Do not add a new global figure rule merely because one study used that form. Scientific
+validity and explicit user constraints remain binding; current journal requirements govern
+the later integration copy, while examples inform choices rather than override those requirements.
 
 Use the bundled clients to seed the genuine comparator/method references at S07:
 `build_library.py --add-ids <selected PMIDs>`, then `verify.py`, then `fulltext.py fetch --citekey

@@ -20,10 +20,11 @@ sources into concise medical wording; keep explanatory paragraphs and interpreta
 of the image. Use `figure-standards.md`'s text policy, including the necessary-label exceptions.
 
 ## Procedure
-Choose the design-appropriate recipe using `reference/r-first.md`'s medical figure routes.
-The endpoint, measure and required uncertainty determine the graph; a theme cannot supply
-missing clinical content. Use `medpaper_forest_table` for an appropriate aligned numerical
-forest with explicit measure/null/scale; it formats existing estimates without refitting.
+Follow the project-specific S07 display plan based on actual recent comparable papers.
+The clinical question, endpoint, measure and uncertainty determine the graph and layout;
+select the appropriate R package or script afterward. `reference/r-first.md`'s recipes are
+optional examples, not a closed set of allowed figures. A theme cannot supply missing
+clinical content, and an available helper is not a reason to add an analysis or change a plot.
 
 1. Confirm Rscript and the actual required packages/environment. Put renderer="R" in each
    new figure entry, plus its .R script, PNG/PDF paths, width, source_results and archetype.
@@ -46,8 +47,10 @@ forest with explicit measure/null/scale; it formats existing estimates without r
    layers, PNG resolution/content and bound script/results/render identities.
    Text-height/collision estimates are conservative; glyph coverage, PDF font fallback,
    clipping paths and complex layouts remain visual-review items, not fabricated PASS.
-   Some specialized base/grid graphics need a measured adapter. Keep the appropriate R
-   tool; do not relabel a chart or fabricate elements to evade checks.
+   Distinguish confirmed missing elements from elements the detector cannot assess in a
+   specialized base/grid output. Keep the scientifically appropriate R tool and record actual
+   rendered-element reading in the existing display review for unmeasurable structure;
+   do not relabel a chart or fabricate elements to evade checks.
 5. Open the actual rendered PNG and inspect font/glyphs, overlap/clipping, clinical labels,
    reference groups, units, denominator/time window, uncertainty, axes, risk tables,
    panel alignment, colour/greyscale readability, margins and resolution. For complex
@@ -77,8 +80,10 @@ forest with explicit measure/null/scale; it formats existing estimates without r
 
 ## Python exceptions
 For an existing approved Matplotlib figure or concrete exception, retain its source and
-tools/figures/style.py + recipes.py. Use the installed Tavotto skill and desktop handoff
-only for Matplotlib, never for R graphs. No R-to-Matplotlib conversion is needed.
+applicable `tools/figures/style.py` export/QC path. Optional recipes may be used only when
+they preserve the already-approved analysis; do not use a helper that refits or calculates
+new tests. Edit the actual source, render the affected image and inspect the result. No
+external editor, application launch or second override chain is part of this workflow.
 ImageGen may critique readability but never redraw or edit statistical content; fix source
 code and inspect the deterministic new render.
 
@@ -123,7 +128,9 @@ centralized abbreviations, Word cleanup and final actual-page inspection remain 
 R rendering is mandatory for new statistical figures unless an actual approved exception
 applies; R alone does not certify medical layout. Multi-panel letters are independent A/B/C
 at each component's outer upper-left corner, separate from clinical titles/facet strips.
-Use `medpaper_compose(panels,ncol=N)` and save the actual `panels` list with `medpaper_save`.
+For ggplot components, `medpaper_compose(panels,ncol=N)` with the actual `panels` list is
+an optional route. Specialized grid/grob compositions can keep their suitable implementation;
+inspect independent tag placement in the actual render without rebuilding every panel as ggplot.
 Declare `panel_layout.columns` (and true bounds for irregular grids) in the plan. Inspect
 the actual PNG/PDF at planned physical size: unit, denominator, interval/statistical columns,
 clinical group labels and whitespace together. Use existing `display_review.json.final_reviews`

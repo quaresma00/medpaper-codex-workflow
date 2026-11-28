@@ -107,6 +107,26 @@ def audit_svg(path, metadata):
         "equal_axes_limits": element(equal, "Built panel x/y ranges compared"),
         "connected_pairs": element(any(l.get("geom") in {"GeomLine", "GeomPath"} and any(n >= 2 for n in sequence(l.get("group_sizes"))) for l in layers), "Observed within-group connected observations; pairing semantics still reviewed"),
     }
+    # SVG still provides actual text, geometry and fonts for grid/grob figures.
+    # An unavailable ggplot layer model is not proof that a clinical element is absent.
+    coverage = metadata.get("structure_coverage", {})
+    complete = coverage.get("complete", bool(panels))
+    recognized = {"GeomBar", "GeomCol", "GeomPoint", "GeomJitter", "GeomBoxplot", "GeomRect", "GeomText",
+                  "GeomLine", "GeomPath", "GeomStep", "GeomViolin", "GeomErrorbar", "GeomErrorbarh",
+                  "GeomPointrange", "GeomLinerange", "GeomRibbon", "GeomVline", "GeomAbline"}
+    custom_geoms = geoms - recognized
+    if not complete:
+        for key, record in elements.items():
+            if not record["found"] or key in {"axis_labels", "baseline_zero", "equal_axes_limits"}:
+                record.update(found=None, status="not_verifiable",
+                              evidence="The full grid/composite structure is not represented by ggplot layers; inspect this element on the actual bound render.")
+        unsupported.append("Some grid/composite elements require source-bound rendered reading; an empty layer inventory is not a missing element.")
+    elif custom_geoms:
+        for key, record in elements.items():
+            if not record["found"] and key not in {"axis_labels", "baseline_zero", "equal_axes_limits", "legend_present"}:
+                record.update(found=None, status="not_verifiable",
+                              evidence="Custom/nonstandard layer geometry requires actual element reading: " + ", ".join(sorted(custom_geoms)))
+        unsupported.append("Custom/nonstandard ggplot geometry is measured visually where no reliable element detector exists.")
     return {"engine": "R", "schema_version": 1, "min_font_pt": min(fonts) if fonts else None,"max_font_pt":max(fonts) if fonts else None,
             "min_line_pt": min(strokes) if strokes else None, "figure_text": sorted(set(texts)),
             "text_roles": sequence(metadata.get("text_roles")),

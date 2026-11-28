@@ -118,7 +118,8 @@ medpaper_save(p, "05_figures/out/Figure1", width="double", height_mm=75)
 
     def test_real_r_patchwork_composite(self):
         self.require_r()
-        self.entry.update({"archetype": "other", "archetype_rationale": "Composite box-and-interval plot with different medical measures."})
+        self.entry.update({"archetype": "other", "archetype_rationale": "Composite box-and-interval plot with different medical measures.",
+                           "reader_contract": {"display_requirements": {"panel_measures": "Both panels identify the actual group and odds-ratio measure without conflating the summaries."}}})
         self.data("01_protocol/artifact_plan.json", {"main_figures": [self.entry]})
         self.script.write_text('''
 source(file.path(Sys.getenv("MEDPAPER_ROOT"), "tools/figures/r_style.R"))

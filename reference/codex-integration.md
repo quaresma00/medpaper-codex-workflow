@@ -33,8 +33,9 @@ adapters. Installation runs real smoke checks. Full regression tests remain a re
 
 For processing/statistics/graphics, read `r-first.md`: Python may process data, mature R
 methods should be evaluated deliberately, and new publication graphs default to R. R
-graphics use the managed runner plus measured/visual QA, not Matplotlib conversion or Tavotto.
-Tavotto remains available for actual Matplotlib exceptions. Reuse approved numerical results;
+graphics use the managed runner plus measured/visual QA. Approved Matplotlib figures and
+justified exceptions use their actual Python source, deterministic export and the same
+medical/visual reading; no external editor or desktop handoff is required. Reuse approved numerical results;
 do not run a second model merely because another plotting language is used.
 
 PubMed records produced by `tools/pubmed/` are the authoritative metadata trail.

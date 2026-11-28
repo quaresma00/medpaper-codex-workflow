@@ -38,11 +38,21 @@ affected result/render evidence. Figure staging keeps earlier outputs on activat
 
 ## Plan, prototype and production
 
-For the relevant clinical plot, source `tools/figures/r_recipes.R` after the
-shared theme. These consume approved numeric coordinates, never refit/drop observations.
-Use `medpaper_forest`, `medpaper_roc`, or `medpaper_calibration` only when the archetype
-fits; add the study's required statistics, labels, uncertainty and layout before export.
-Missing elements still fail ordinary figure QC. Do not use a recipe as a waiver.
+| Step | Decision and usable result |
+|---|---|
+| S07: inspect close papers | Read the actual displays in about 5–10 recent comparable medical full texts. Record their scientific roles, types and layouts; determine what this study needs, without copying a fixed count. |
+| S07: settle each display | Use the existing plan to connect its question, population, comparison, measure, uncertainty and source results. Choose main/supplement placement, panel organization and an appropriate R implementation. |
+| S07: test a cheap prototype | Use full approved data at low resolution. Read labels and legend together; settle meaning, text density and physical layout before production. Reuse this source expression. |
+| S11: produce and read | Render the approved source once, run applicable measurements, then inspect the real image and vector output. Record actual medical/visual findings in the existing display review. |
+| Feedback or journal adaptation | Change the earliest affected source and only its true consumers. Keep valid unrelated figures; journal-specific changes use integration copies after scientific approval. |
+
+The engine does not prescribe a universal graph inventory, panel layout or package list.
+Select these from the current study and its close medical comparators. A recipe is an optional
+implementation after that choice. If useful, source `tools/figures/r_recipes.R` after the shared
+theme; its helpers consume approved coordinates without refitting or dropping observations.
+Use `medpaper_forest`, `medpaper_roc`, or `medpaper_calibration` only when the actual display
+fits, adding source-supported labels and uncertainty. Specialized packages and project-specific
+plots remain valid choices. Neither a helper nor a named archetype certifies scientific suitability.
 
 The shared clinical recipes apply the approved display dictionary through discrete axis/key
 label functions (and flow-box text), without renaming data values, factor levels or groups.
@@ -70,7 +80,7 @@ result/render identity and actual-page inspection. Flow layout coordinates chang
 never scientific counts. Large/complex flows need a study-specific measured layout; the helper
 does not certify allocation, exclusion logic or a reporting checklist. Specialized trial
 diagrams can use [consort](https://github.com/adayim/consort) only when appropriate; its grid
-output still needs the measured adapter. No trial/checklist dependency is installed by default.
+output still needs actual measured and visual inspection. No trial/checklist dependency is installed by default.
 
 Optional `medpaper_colours(n, palette="nejm")` (also `lancet`, `jama`, `jco`) uses an already
 available `ggsci`; apply explicitly through ggplot manual scales. The default remains the
@@ -119,20 +129,37 @@ uses atomic file replacement. Warnings fail instead of silently dropping observa
 The sidecar records actual runtime versions and source/script/render hashes. PNG+PDF are
 default; declare TIFF only when needed. Pass panels=list(p1,p2,...) for actual component
 ggplots in patchwork/grid composites. Dedicated packages may supply ggplot/grid exports.
-Native base/grid-only graphics require a measured structural adapter, not invented PASS
-fields, a changed archetype to evade checks, or a silent switch back to Python.
+The automated checks report what they can actually measure. Where base/grid or another
+specialized output exposes no reliable structural detector, record that limit and inspect
+the actual rendered element through the existing source-bound medical/visual review. Do not
+invent PASS fields, mislabel the chart, or switch language to satisfy a detector. A confirmed
+missing necessary element still needs correction; an unavailable detector is not proof of absence.
+
+For an unregistered figure type or `other`, keep a concise `archetype_rationale` and a
+`reader_contract.display_requirements` object in the existing plan: each stable key names
+one actual required medical encoding and its value describes what the reader must see.
+These requirements are bound by the normal clinical contract hash. In the existing
+`display_review.json.final_reviews` entry, `element_reading` maps each pending QC
+`reading_key` to actual `locator` and `observation` text. These keys cover the project's
+requirements and required presence/absence that automatic measurement cannot establish.
+This is reading of the current image, not permission to waive missing content or an extra
+review round. Known types retain applicable measured checks; changing a type to evade a
+confirmed defect is not an acceptable correction.
 
 ## QA and local edits
 
-### Medical figure routes (use only the relevant route)
+### Examples of medical figure routes (not an exhaustive menu)
 
 | Display | Scientific content to settle before drawing | Production route |
 |---|---|---|
 | Forest / sensitivity comparison | Actual measure and interval level, comparison direction, null value, population/available counts where needed, model adjustments | `medpaper_forest_table(data, measure, null, log_scale)` adds aligned exact effect/interval text to an inspected ggplot. Use an established specialized package for complex grouped/multiple-column forests when justified. Never invent n or imply event counts are group sizes. |
 | Kaplan-Meier | Endpoint, time origin/unit, groups, actual censoring and number-at-risk at stated times, appropriate uncertainty | Use existing analysis exports or its approved fitted object with a suitable survival R implementation. Do not refit to draw; keep risk table and curve times aligned and disable automatic tests not already analysed. |
 | ROC | Validation population, outcome definition, curve identity, actual AUC/interval when applicable | Existing `medpaper_roc` draws approved coordinates; supply source-supported curve/statistic labels. Plotting must not calculate a fresh AUC. |
+| Precision–recall | Positive class, validation population, precision/recall definition and relevant source-supported summary or prevalence baseline | Draw the already-exported precision/recall coordinates. A ROC chance diagonal is not a precision–recall reference; do not add one to satisfy a shared template. |
 | Calibration | Prediction horizon, validation setting, predicted/observed risk, uncertainty appropriate to the actual method | Existing `medpaper_calibration` draws approved results. Add exported uncertainty where applicable; do not create an unanalysed smoother or bootstrap. |
+| Nomogram | Approved model, variable units and ranges, point-to-prediction mapping and clinical endpoint/time horizon | Use a mature model-compatible R implementation and the accepted fitted object. A nomogram is not a calibration curve and does not acquire a 45-degree line merely to satisfy a detector. |
 | Selection flow | Source, period, exclusions, final units and nested/overlapping branches | S07's real counting structure and applicable Figure 1 rule; counts come from executed results, not layout arithmetic. |
+| Other scientifically justified display | Actual comparator display, the study's clinical question and the encodings needed to read its finding | Use the suitable R package or project script with the managed source/export path. State actual requirements in the existing plan and inspect them in the actual render; coordinate-free diagrams do not need invented axes. |
 
 The numerical forest helper requires an explicit measure, null and scale. Use linear scale
 with null 0 for an appropriate coefficient/difference, log scale with null 1 for an appropriate
@@ -142,7 +169,8 @@ zero. Inspect physical width and statistics-column clipping in the actual PNG/PD
 The existing simple forest remains available for compatible approved figures.
 
 For grouped forests, `forestploter` is a possible grid implementation; its non-ggplot content
-still needs the existing measured adapter, not false QC metadata. `survminer` can provide
+needs actual rendered measurements where available and explicit reading of unmeasurable
+structure, not false QC metadata. `survminer` can provide
 curves/risk tables when the existing analysis inputs support them. These are conditional
 choices, not newly installed defaults or a reason to bypass the renderer. A risk table is
 supporting information for its curve, not automatically a second clinical panel.
@@ -189,26 +217,32 @@ Warnings need attention during visual review; blocking defects must be corrected
 Keep themes/dimensions/layout parameters centralized. Use patchwork/grid rather than repeated
 pixel nudges. A formatting edit changes the relevant R source and rerenders just that figure,
 not cleaning/imputation/models. Preserve unrelated figures and the frozen scientific originals;
-journal-specific scripts/exports belong in integration. Tavotto applies only to Matplotlib
-exceptions, not R figures. No automated check replaces rendered-figure review.
+journal-specific scripts/exports belong in integration. No automated check replaces
+rendered-figure review.
 
 Primary sources checked 2026-10-06:
 - [ggplot2 export](https://ggplot2.tidyverse.org/reference/ggsave.html)
 - [ragg PNG device](https://ragg.r-lib.org/reference/agg_png.html)
 - [patchwork layout](https://patchwork.data-imaginist.com/articles/guides/layout.html)
 - [renv project environments](https://rstudio.github.io/renv/articles/renv.html)
-# v1.22 medical multi-panel composition
+## Medical multi-panel composition
 
-Create each component as a ggplot, keep clinical titles independent of letters, then use
+For ggplot components, one optional composition route is
 `p <- medpaper_compose(list(p1,p2), ncol=2)` and
 `medpaper_save(p, "05_figures/out/Figure2", width="double", panels=list(p1,p2))`.
-This uses patchwork for standalone upper-left A/B tags. Declare the same letters and actual
-`panel_layout.columns` in the existing artifact plan. Do not concatenate A/B into facet
-titles. A facet can be a panel, but it still needs independent tag placement in the actual
-SVG and medical/visual inspection; reading the code or recognizing R style is not acceptance.
+This uses patchwork for standalone upper-left A/B tags. Specialized grid/grob outputs or
+other suitable compositions need not be rebuilt as ggplots. Preserve their legitimate
+plotting source and add independent tags through that implementation. Declare the same
+letters, actual `panel_layout.columns` and irregular panel bounds where needed in the
+existing artifact plan. Do not concatenate A/B into clinical titles or facet strips.
+Every actual component needs its tag at the outer upper-left corner and medical/visual
+inspection. Record unsupported automated placement measurements as such and inspect the
+real render; reading code or recognizing an R style is not acceptance.
 
 
-For a justified Matplotlib exception, use the installed Tavotto skill's desktop handoff
-on the source script after visual QA. Success requires `ok: true`, `parameterizable: true`,
-`launch: "desktop"`; report a structured failure without substituting a browser. Use the
-MCP canvas only when explicitly requested. R figures never require Tavotto conversion.
+For an approved Matplotlib figure or a justified Python exception, preserve its source,
+approved numerical inputs and accepted user changes. Edit the producing script or its
+declared layout settings, export the affected figure deterministically and inspect the
+actual PNG/vector output with the same clinical and visual criteria. Do not automatically
+launch an external desktop application or add a second editing/override chain. A request
+for a particular editor can be handled separately without replacing the figure source.
