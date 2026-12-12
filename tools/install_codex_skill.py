@@ -32,7 +32,7 @@ def install(archive, target):
     target.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".medpaper-install-", dir=target) as folder:
         staging = Path(folder)
-        (staging / "SKILL.md").write_text(skill, encoding="utf-8")
+        (staging / "SKILL.md").write_bytes(skill.encode("utf-8"))
         (staging / "start_medpaper.py").write_bytes(launcher)
         shutil.copyfile(archive, staging / archive.name)
         for source, relative in (("SKILL.md", "SKILL.md"), ("start_medpaper.py", "scripts/start_medpaper.py"),

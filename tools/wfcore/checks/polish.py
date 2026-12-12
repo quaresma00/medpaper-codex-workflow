@@ -149,7 +149,7 @@ def journal_limits_met(ctx: Ctx) -> Result:
         if not isinstance(include,list) or not include:
             raise ValueError("Explicit journal main-text section scope is missing")
         manifest = ctx.read_json("08_submission/bundle/manifest.json") if ctx.exists("08_submission/bundle/manifest.json") else {}
-        final = [r for r in manifest.get("items",[]) if r.get("role") == "manuscript"]
+        final = [r for r in manifest.get("items",[]) if r.get("role") == "manuscript" and r.get("upload",True) is not False]
         if ctx.stage.index >= ctx.pipeline.stage("S23_package").index and len(final) == 1:
             from ..journalspec import aliases, load
             mapping = {label.casefold(): key for key,label in aliases(load(ctx.project)).items()}
@@ -218,16 +218,15 @@ def _env(ctx: Ctx) -> dict:
 
 
 def _ref_count(ctx: Ctx) -> int:
+    from .refs import journal_reference_count, citekeys
+    rel = "08_submission/integration/full_manuscript.md"
+    if ctx.exists(rel):
+        return journal_reference_count(ctx.project, ctx.read(rel))
     keys: set[str] = set()
-    names = (("full_manuscript.md",) if ctx.p("08_submission/integration/full_manuscript.md").exists()
-             else ("introduction.md", "methods.md", "results.md", "discussion.md"))
-    for name in names:
-        base = "08_submission/integration" if name == "full_manuscript.md" else "07_manuscript"
-        p = ctx.p(f"{base}/{name}")
+    for name in ("introduction.md", "methods.md", "results.md", "discussion.md"):
+        p = ctx.p(f"07_manuscript/{name}")
         if p.exists():
-            text = p.read_text(encoding="utf-8", errors="replace")
-            for grp in re.findall(r"\[([^\]]*@[^\]]*)\]", text):
-                keys.update(re.findall(r"@([A-Za-z][\w:.#$%&+?<>~/-]*)", grp))
+            keys.update(citekeys(p.read_text(encoding="utf-8")))
     return len(keys)
 
 

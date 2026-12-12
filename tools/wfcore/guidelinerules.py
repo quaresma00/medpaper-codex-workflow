@@ -130,6 +130,17 @@ def record_review(project, rule_id, files, render, observation):
     return payload["guide_rule_reviews"][rule_id]
 
 
+def _asset_output_current(receipt, path):
+    if receipt.get("sha256") == _sha256(path):
+        return True
+    if path.suffix.lower() != ".docx" or not receipt.get("asset_structure_sha256"):
+        return False
+    from .authorrevision import inspect_docx
+    from .buildproof import content_digest
+    return (inspect_docx(path)["semantic_sha256"] == receipt["asset_structure_sha256"]
+            and receipt.get("content_sha256") == content_digest(path))
+
+
 def measure(project, reviews):
     jc.guard(project);context=jc.current(project);result=[];cache={}
     from .checks import Ctx, get, load_all
@@ -159,18 +170,22 @@ def measure(project, reviews):
             elif kind=="uploads":
                 defects+=existing("bundle_complete")
             elif kind in {"style","profile"}:
-                _,files=_uploads(project,row)
-                for rel,path in files.items():
+                items,files=_uploads(project,row)
+                for item in items:
+                    rel=item["file"];path=files[rel]
                     if path.suffix.lower()!=".docx": raise ValueError("this automatic check requires actual Word uploads")
+                    role=item["role"]
                     if kind=="style":
                         if rel not in cache:
-                            from manuscript.build_docx import load_style,audit_docx
-                            role=next(i["role"] for i in _uploads(project,row)[0] if i["file"]==rel)
-                            cache[rel]=audit_docx(path,load_style(project/"08_submission/docx_style.json"),role)
+                            from manuscript.build_docx import load_style,audit_docx,planned_figure_ids
+                            from .qualitylimits import legend_limit
+                            style=load_style(project/"08_submission/docx_style.json")
+                            scope=item.get("legend_scope",style.get("figure_legend_scope","all"))
+                            ids=planned_figure_ids(project,scope) if role in {"manuscript","figure_legends"} else None
+                            cache[rel]=audit_docx(path,style,role,ids,legend_limit(project))
                         defects+=cache[rel]
                     else:
                         from .journalspec import docx_problems
-                        role=next(i["role"] for i in _uploads(project,row)[0] if i["file"]==rel)
                         defects+=docx_problems(path,load(project,jc.TARGET),project,role)
                         if row["check"]["field"]=="keywords":
                             from docx import Document
@@ -184,15 +199,25 @@ def measure(project, reviews):
                         with Image.open(path) as im:
                             if min(im.info.get("dpi",(0,0)))<check["min_dpi"]: defects.append(f"{rel}: actual raster DPI missing/too low")
             elif kind in {"csl","template"}:
-                from .buildproof import load as builds
-                _,files=_uploads(project,row);receipts=builds(project)
+                from .buildproof import load as builds, inputs_current
+                _,files=_uploads(project,row)
+                if "builds" not in cache: cache["builds"]=builds(project)
+                receipts=cache["builds"]
                 expected=_safe_path(project,row["check"]["path"])[1].resolve()
                 for rel,path in files.items():
                     receipt=receipts.get(rel,{})
                     field="csl" if kind=="csl" else "reference_doc"
-                    used=Path(receipt.get("parameters",{}).get(field,""))
-                    if not used.is_absolute(): used=project/used
-                    if used.resolve()!=expected or receipt.get("sources",{}).get(str(expected))!=_sha256(expected) or receipt.get("sha256")!=_sha256(path):
+                    raw=receipt.get("parameters",{}).get(field)
+                    used=(project/raw).resolve() if raw else None
+                    # This proves use of the asset, not final typography or visual approval.
+                    # A Word resave can change ZIP bytes without changing the manuscript.
+                    key=("asset_inputs",rel)
+                    if key not in cache:
+                        cache[key]=inputs_current(receipt) and _asset_output_current(receipt,path)
+                    if (used!=expected or receipt.get("sources",{}).get(str(expected))!=_sha256(expected)
+                            or receipt.get("journal_context_id")!=context["context_id"]
+                            or receipt.get("journal_build_id")!=context["seal"]["build_id"]
+                            or not cache[key]):
                         defects.append(f"{rel}: build does not prove use of the current selected {kind}")
             elif kind=="manual":
                 _,files=_uploads(project,row);review=reviews.get(row["id"],{})

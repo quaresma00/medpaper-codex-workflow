@@ -248,7 +248,7 @@ def _close_author_package(project,record,changes,kept,unresolved):
     from .determinism import content_sha256
     record.update(after=current,closed_at=now(),changes=changes,kept=[],unresolved=0,
                   container_inputs={rel:content_sha256(project/rel) for rel in current})
-    save(project,record);summary(project,record)
+    summary(project,record);save(project,record)
     return record
 
 
@@ -294,8 +294,8 @@ def close(project: Path, scope: str, changes: list, kept: list, unresolved: int 
     from .determinism import content_sha256
     record.update(after=current, closed_at=now(), changes=changes, kept=kept, unresolved=unresolved, author_decisions=author_decisions or {}, finding_resolutions=resolutions or {},
                   container_inputs={rel: content_sha256(project / rel) for rel in current})
-    save(project, record)
     summary(project, record)
+    save(project, record)
     return record
 
 
@@ -326,6 +326,14 @@ def decide(project: Path, scope: str, answer: str, words: str) -> dict:
     return record
 
 
+def _write_summary(path: Path, lines: list[str]) -> None:
+    """Publish the human handoff before committing closed state; failure stays retryable."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary.write_text("\n".join(lines), encoding="utf-8")
+    temporary.replace(path)
+
+
 def summary(project: Path, record: dict) -> None:
     scope = record["scope"]
     if record.get("review_kind")=="author_package":
@@ -337,7 +345,7 @@ def summary(project: Path, record: dict) -> None:
             ("User confirmation",json.dumps(record.get("user_decision"),ensure_ascii=False)),
             ("Frozen package","Freeze the exact approved uploads; S25 must actually independently review that freeze.")):
             lines.extend(["## "+heading,"",body,""])
-        (project/SCOPES[scope][3]).write_text("\n".join(lines),encoding="utf-8")
+        _write_summary(project/SCOPES[scope][3], lines)
         return
     headings = ("Materials presented", "Independent verdict", "User-requested revisions", "Revalidation", "Approval to proceed") if scope == "manuscript" else (
         "Package presented", "User modifications", "Revalidation", "User confirmation", "Frozen package")
@@ -354,7 +362,7 @@ def summary(project: Path, record: dict) -> None:
     # This is the concise current handoff. Complete prior rounds remain in .wf, not chat.
     for heading, body in zip(headings, content):
         lines += [f"## {heading}", "", body, ""]
-    (project / SCOPES[scope][3]).write_text("\n".join(lines), encoding="utf-8")
+    _write_summary(project / SCOPES[scope][3], lines)
 
 
 def approved(project: Path, scope: str) -> dict:

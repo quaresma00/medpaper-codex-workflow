@@ -125,6 +125,10 @@ class AuthorRevisionTests(unittest.TestCase):
         self.assertIn("other_content", report["changed_categories"])
 
     def test_layout_import_preserves_author_bytes_and_records_real_import_not_review(self):
+        template = self.project / "template.docx"
+        Document().save(template)
+        buildproof.record(self.project, self.managed, [self.source, template], entrypoints=[self.source],
+                          tool="tools/manuscript/build_docx.py", parameters={"reference_doc":str(template), "legend_scope":"main"})
         self.batch(); self.landscape(); incoming = self.author.read_bytes()
         before_source = self.source.read_bytes(); original_author = self.author.read_bytes()
         marker = self.project / "08_submission/package_content_baseline.json"; marker.write_text("unmodified marker")
@@ -139,6 +143,8 @@ class AuthorRevisionTests(unittest.TestCase):
         receipt = buildproof.load(self.project)[self.rel]
         self.assertEqual(receipt["tool"], "tools/manuscript/author_revision.py")
         self.assertEqual(receipt["parameters"]["operation"], "author-layout-import")
+        self.assertEqual(receipt["parameters"]["reference_doc"], str(template))
+        self.assertEqual(receipt["parameters"]["legend_scope"], "main")
         self.assertTrue(buildproof.inputs_current(receipt))
         self.author.unlink()  # Moving/renaming the author's working file does not lose preserved provenance.
         self.assertTrue(buildproof.inputs_current(receipt))

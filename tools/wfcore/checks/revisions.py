@@ -70,7 +70,10 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
         return Result(True, "revision_rounds_closed", "no revision rounds recorded")
     problems = []
     count = 0
-    latest_receipts: dict[str, tuple[str, str, str]] = {}
+    latest_receipts: dict[str, tuple[str, str, dict]] = {}
+    stage_indices = {stage.id: stage.index for stage in getattr(getattr(ctx, "pipeline", None), "stages", [])}
+    current_index = stage_indices.get(ctx.state.current)
+    checked_index = getattr(getattr(ctx, "stage", None), "index", None)
     locations = None
     for path in sorted(directory.glob("R*.json")):
         count += 1
@@ -82,6 +85,14 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
         if revision.get("schema_version") not in {1, 2} or revision.get("status") != "complete":
             problems.append(f"{path.name}: not a completed supported revision round")
             continue
+        checkpoint = revision.get("review_stage")
+        checkpoint_index = stage_indices.get(checkpoint)
+        # Completion receipts protect a checkpoint, not every later use of a shared
+        # working file. Passed checkpoints have their own science/review/freeze gates.
+        # An unknown checkpoint or a diagnostic check at the old stage stays strict.
+        passed_checkpoint = (checkpoint_index is not None and current_index is not None and checked_index is not None
+                             and checkpoint_index < min(checked_index, current_index)
+                             and ctx.state.is_done(checkpoint))
         owner = revision.get("closed_journal_context_id")
         archive = None
         if owner:
@@ -101,8 +112,13 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
             if not renewable(rel):
                 if archive:
                     from ..journalrevision import historical_path
-                    rel = historical_path(rel, archive)
+                    archived_rel = historical_path(rel, archive)
+                    if passed_checkpoint and archived_rel == rel:
+                        return
+                    rel = archived_rel
                     receipt = {**receipt, "path": rel}
+                elif passed_checkpoint:
+                    return
                 latest_receipts[rel] = (path.name, str(item_id), receipt)
 
         if revision.get("schema_version") == 2:
@@ -112,6 +128,19 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
             for rel, expected in proof.get("artifact_hashes", {}).items():
                 retain(rel, "scoped validation", {"path":rel, "sha256":expected,
                                                  "content_sha256":proof.get("artifact_content", {}).get(rel)})
+            from ..revision import REVIEW_OUTPUTS, validated_deletions
+            # A transfer moves the old review and locks out of the current namespace.
+            # Preserve their byte receipts even after this checkpoint has passed.
+            for rel, digest in revision.get("journal_archive_controls", {}).items():
+                latest_receipts[rel] = (path.name, "archived journal control", {"path": rel, "sha256": digest})
+            for rel, digest in revision.get("journal_archive_files", {}).items():
+                if "08_submission/" + rel.split("/", 3)[-1] in REVIEW_OUTPUTS:
+                    latest_receipts[rel] = (path.name, "archived review", {"path": rel, "sha256": digest})
+            try:
+                for rel in validated_deletions(revision):
+                    retain(rel, "scoped validation", {"path": rel, "sha256": "DELETED", "deleted": True})
+            except ValueError as exc:
+                problems.append(f"{path.name}: {exc}")
         items = revision.get("items")
         if not isinstance(items, list) or not items:
             problems.append(f"{path.name}: no revision items")
@@ -132,9 +161,16 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
                 if not rel or not expected:
                     problems.append(f"{path.name}/{item_id}: malformed changed-file proof")
                     continue
+                if receipt.get("archived_to"):
+                    destination = receipt["archived_to"]
+                    digest = receipt.get("archived_sha256")
+                    if not digest or revision.get("journal_archive_files", {}).get(destination) != digest:
+                        problems.append(f"{path.name}/{item_id}: archived source lacks a matching transfer receipt")
+                        continue
+                    latest_receipts[destination] = (path.name, str(item_id), {"path": destination, "sha256": digest})
                 # A later completed revision may legitimately supersede the same source.
-                # Keep every old receipt as history, but compare the working tree only with
-                # the newest completed receipt for each path.
+                # Keep every old receipt as history, but compare the working tree only
+                # with the newest receipt at a checkpoint still in force.
                 retain(str(rel), item_id, receipt)
     for rel, (round_name, item_id, expected) in latest_receipts.items():
         source = ctx.project / rel

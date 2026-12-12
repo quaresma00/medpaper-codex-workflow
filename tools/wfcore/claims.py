@@ -89,18 +89,14 @@ def claim_values(claim, catalog, label_text):
     return {float(s) for s in strings}, strings, p_values
 
 
-def results_text(text, rel):
+def results_text(text, rel, project=None):
     if "full_manuscript" not in rel:
         return text
     # Only our study's quantitative summary/results require bindings here. Literature
     # statements retain citation checks and source review; do not bind them to our cohort.
-    matches = list(re.finditer(r"^#\s+(.+?)\s*$", text, re.M))
-    parts = []
-    for i, heading in enumerate(matches):
-        if heading.group(1).casefold() in {"abstract", "results"}:
-            end = matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            parts.append(text[heading.start():end])
-    return "\n\n".join(parts)
+    from .manuscript_scope import chapter_names, chapters
+    names = chapter_names({"Abstract", "Results"}, project, rel)
+    return "\n\n".join(text[start:end] for title, start, _, end in chapters(text) if title in names)
 
 
 def _phrase(value, text):
@@ -109,15 +105,15 @@ def _phrase(value, text):
     return bool(value and re.search(r"(?<!\w)" + re.escape(value) + r"(?!\w)", text, re.I))
 
 
-def _section_scopes(text, rel, quote):
+def _section_scopes(text, rel, quote, project=None):
     if "full_manuscript" not in rel:
         return [text]
-    headings = list(re.finditer(r"^#\s+(.+?)\s*$", text, re.M))
+    from .manuscript_scope import chapter_names, chapters
+    names = chapter_names({"Abstract", "Results"}, project, rel)
     scopes = []
-    for i, heading in enumerate(headings):
-        if heading[1].casefold() in {"abstract", "results"}:
-            end = headings[i + 1].start() if i + 1 < len(headings) else len(text)
-            section = text[heading.end():end]
+    for title, _, content, end in chapters(text):
+        if title in names:
+            section = text[content:end]
             if quote in section:
                 scopes.append(section)
     return scopes
@@ -190,7 +186,7 @@ def validate_context(project, rel, text, claim, catalog, *, required, label_look
     if not isinstance(evidence, dict) or set(evidence) != set(ids):
         raise ValueError("claim context_evidence must bind its own fact_ids; use actual same-sentence/section context, not repeated boilerplate")
     quote = claim["text"]
-    scopes = [context_scope] if context_scope is not None else _section_scopes(text, rel, quote)
+    scopes = [context_scope] if context_scope is not None else _section_scopes(text, rel, quote, project)
     if not scopes:
         raise ValueError("claim has no current Abstract/Results context")
     from .clinicalpresentation import label as clinical_label
@@ -266,7 +262,7 @@ def validate_prose(project, rel, text):
     relevant = rel.endswith(("results.md", "abstract.md", "full_manuscript.md"))
     if not relevant:
         return []
-    body = results_text(text, rel)
+    body = results_text(text, rel, project)
     if not NUM_RE.search(_scrub(body)):
         return []
     try:

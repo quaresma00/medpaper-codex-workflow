@@ -2416,7 +2416,14 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_universal_figures_133.py","project-selected figure types and genuine reading of non-mechanical elements"),
+        for script,label in (("test_author_details_134.py","single-source author details and evidence-backed title page statements"),
+                             ("test_figure_uploads_134.py","split legend inventories and actual image-to-caption matching in Word"),
+                             ("test_word_flow_134.py","journal table pagination, separate legends and section orientation"),
+                             ("test_numeric_scope_134.py","chapter and sentence-aware source claims with true grouped numbers"),
+                             ("test_revision_checkpoints_134.py","passed checkpoint receipts, validated deletions and retryable review closure"),
+                             ("test_display_transfer_134.py","UTF-8 R rendering, actual composite components and medical table semantics in Word"),
+                             ("test_literature_order_134.py","early argument-bearing full texts and non-replaying upgrade transitions"),
+                             ("test_universal_figures_133.py","project-selected figure types and genuine reading of non-mechanical elements"),
                              ("test_integrity_efficiency_132.py","actual counts, bounded display reuse and true upload dependencies"),
                              ("test_early_review_132.py","source-bound early review and genuine presentation correction closure"),
                              ("test_medical_outputs_132.py","actual supplementary PDF medical language and layout acceptance"),

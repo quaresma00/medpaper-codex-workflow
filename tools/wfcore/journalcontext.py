@@ -85,6 +85,7 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
     for path in [*selected, archive]: _safe_path(project, path.relative_to(project).as_posix())
     archive_created = bool(selected)
     moves = []
+    archived_controls = {}
     writes = {}
     try:
         if selected: archive.mkdir(parents=True, exist_ok=False)
@@ -94,7 +95,10 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
         for rel in CONTROLS:
             source = _safe_path(project, rel)[1]
             if source.is_file():
-                dest = project / ".wf/journal_attempts" / attempt / rel.removeprefix(".wf/")
+                archived_rel = f".wf/journal_attempts/{attempt}/{rel.removeprefix('.wf/')}"
+                dest = _safe_path(project, archived_rel)[1]
+                if switch:
+                    archived_controls[archived_rel] = before.get(rel) or _sha256(source)
                 dest.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(source), str(dest)); moves.append((source, dest))
         receipts = project / ".wf/build_receipts.json"
@@ -128,6 +132,8 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
             switch["journal_transfer"] = transition
             revision.setdefault("journal_transfers", []).append(transition)
             revision.setdefault("journal_archive_files", {}).update(archived_files)
+            if archived_controls:
+                revision.setdefault("journal_archive_controls", {}).update(archived_controls)
             revision.pop("validation", None)
             from . import registry
             scoped.plan_scope(project, registry.load(State(project).load().config()), revision)

@@ -259,6 +259,22 @@ class JournalContextTests(unittest.TestCase):
         from wfcore.rebuild import command as recreate
         receipt=buildproof.load(self.project)[output.relative_to(self.project).as_posix()]
         self.assertIn('--reference-doc',recreate(self.project,output.relative_to(self.project).as_posix(),receipt))
+        def template_status():
+            return next(r for r in gr.measure(self.project,{}) if r['rule_id']=='layout.template')['status']
+        original=output.read_bytes()
+        doc=Document(output);doc.paragraphs[-1].paragraph_format.left_indent=90000;doc.save(output)
+        self.assertNotEqual(original,output.read_bytes())
+        self.assertEqual(template_status(),'PASS')
+        doc.paragraphs[-1].runs[0].font.hidden=True;doc.save(output)
+        self.assertEqual(template_status(),'FAIL')
+        doc=Document(output)
+        doc.paragraphs[-1].runs[0].font.hidden=None
+        doc.add_paragraph("Altered visible text.");doc.save(output)
+        self.assertEqual(template_status(),'FAIL')
+        output.write_bytes(original)
+        old_source=source.read_bytes();source.write_bytes(old_source+b"\nChanged source.")
+        self.assertEqual(template_status(),'FAIL')
+        source.write_bytes(old_source)
         target=os.environ.get('MEDPAPER_TEST_PREVIEW_DIR')
         if target:
             import shutil

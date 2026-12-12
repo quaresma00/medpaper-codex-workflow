@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.33.0"
+version = "1.34.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 
@@ -492,6 +492,16 @@ check = "literature_coverage"
 library_only = true
 
 [[stage]]
+id = "S15_deepread"
+title = "Read argument-bearing full texts before Introduction and Discussion"
+card = "stages/S15_deepread.md"
+outputs = ["06_refs/deepread/deepread_index.json"]
+[[stage.gate]]
+check = "outputs_exist"
+[[stage.gate]]
+check = "deepread_complete"
+
+[[stage]]
 id = "S14_introduction"
 title = "Write Introduction"
 card = "stages/S14_introduction.md"
@@ -517,22 +527,16 @@ paths = ["07_manuscript/introduction.md"]
 check = "literature_coverage"
 section = "introduction"
 [[stage.gate]]
+check = "numbers_have_provenance"
+path = "07_manuscript/introduction.md"
+since = "1.34.0"
+[[stage.gate]]
 check = "no_ai_boilerplate"
 path = "07_manuscript/introduction.md"
 [[stage.gate]]
 check = "prose_not_lists"
 path = "07_manuscript/introduction.md"
 since = "1.13.0"
-
-[[stage]]
-id = "S15_deepread"
-title = "Read the full texts needed for the Discussion arguments"
-card = "stages/S15_deepread.md"
-outputs = ["06_refs/deepread/deepread_index.json"]
-[[stage.gate]]
-check = "outputs_exist"
-[[stage.gate]]
-check = "deepread_complete"
 
 [[stage]]
 id = "S16_discussion"
@@ -581,6 +585,11 @@ id = "S17_assemble"
 title = "Automatically select the title and assemble the complete manuscript"
 card = "stages/S17_assemble.md"
 outputs = ["07_manuscript/title.md", "07_manuscript/abstract.md", "07_manuscript/keywords.md", "07_manuscript/full_manuscript.md", "07_manuscript/statements.md", "06_refs/usage.json"]
+[[stage.gate]]
+check = "deepread_cited"
+path = "07_manuscript/introduction.md"
+section = "introduction"
+since = "1.34.0"
 [[stage.gate]]
 check = "early_original_article_review"
 since = "1.28.0"

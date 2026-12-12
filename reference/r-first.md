@@ -127,8 +127,11 @@ Python here orchestrates/validates files only; R draws the graph. Staging preser
 outputs on R errors/timeouts, refuses undeclared inputs/out-of-scope managed outputs, and
 uses atomic file replacement. Warnings fail instead of silently dropping observations.
 The sidecar records actual runtime versions and source/script/render hashes. PNG+PDF are
-default; declare TIFF only when needed. Pass panels=list(p1,p2,...) for actual component
-ggplots in patchwork/grid composites. Dedicated packages may supply ggplot/grid exports.
+default; declare TIFF only when needed. Native nested patchwork components are collected
+automatically. Pass `panels=list(p1,p2,...)` only for an explicitly composed custom/grid output
+whose real components are not exposed; the list must match the actual render. Dedicated
+packages may supply ggplot/grid exports. The runner parses UTF-8 explicitly and uses an
+in-memory implicit device for prebuilt grobs; actual publication devices remain deterministic.
 The automated checks report what they can actually measure. Where base/grid or another
 specialized output exposes no reliable structural detector, record that limit and inspect
 the actual rendered element through the existing source-bound medical/visual review. Do not

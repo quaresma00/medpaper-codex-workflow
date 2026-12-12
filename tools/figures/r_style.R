@@ -108,6 +108,13 @@ medpaper_structure_known <- function(plot) {
   TRUE
 }
 
+# Use patchwork's component accessor, preserving wrapped grid objects as
+# unmeasurable components instead of dropping them from the inspection scope.
+medpaper_extract_panels <- function(plot) {
+  if (!inherits(plot, "patchwork")) return(list(plot))
+  unlist(lapply(as.list(plot), medpaper_extract_panels), recursive = FALSE)
+}
+
 medpaper_layers <- function(plot) {
   # Observe ggplot's built layers, not user-supplied booleans for mandatory elements.
   if (!medpaper_structure_known(plot)) return(NULL)
@@ -176,8 +183,10 @@ medpaper_text_roles <- function(plot) {
 }
 
 medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 600,
-                         panels = list(plot), tiff = FALSE) {
+                         panels = NULL, tiff = FALSE) {
   medpaper_require(c("ggplot2", "jsonlite", "ragg", "svglite", "systemfonts"))
+  if (is.null(panels) || (length(panels) == 1L && identical(panels[[1]], plot)))
+    panels <- medpaper_extract_panels(plot)
   text_roles <- medpaper_text_roles(plot)
   subtitles <- Filter(function(x) identical(x$role,"subtitle"),text_roles)
   # Check the actual composition as well as explicitly declared components. Do
@@ -203,8 +212,7 @@ medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 60
     stop("Invalid publication dimensions/resolution")
   if (!inherits(plot, c("ggplot", "grob", "gTree", "gtable")))
     stop("Plot must be a ggplot/patchwork or grid grob; use the dedicated R package's grid/ggplot export.")
-  if (inherits(plot, "patchwork") && length(panels) == 1L)
-    stop("For patchwork give panels=list(actual_component_ggplots) for structural inspection.")
+  if (!is.list(panels) || !length(panels)) stop("No actual figure components available for inspection.")
   dir.create(dirname(output), recursive = TRUE, showWarnings = FALSE)
   # Grid measures font metrics on the active device. Opening the same system-font SVG
   # device first prevents a default PostScript device from rejecting installed Arial.

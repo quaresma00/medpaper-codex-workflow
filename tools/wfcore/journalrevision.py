@@ -3,7 +3,7 @@ from pathlib import Path
 import re
 
 from . import journalcontext as jc
-from .packagefreeze import _safe_path
+from .packagefreeze import _safe_path, _sha256
 from .readiness import load
 
 SWITCH_KINDS = {"journal", "journal-switch"}
@@ -87,6 +87,38 @@ def historical_path(rel, archive):
     if rel in jc.CONTROLS:
         return f".wf/journal_attempts/{archive.rsplit('/', 1)[-1]}/{rel.removeprefix('.wf/')}"
     return rel
+
+
+def archived_source(project, record, item, rel):
+    """Use only this switch's recorded, byte-verified move, never an older lookalike."""
+    transfer = item.get("journal_transfer")
+    if (not transfer or item.get("kind") not in SWITCH_KINDS or not managed_path(rel)
+            or rel not in record.get("allowed_files", []) or transfer.get("item_id") != item.get("id")
+            or transfer not in record.get("journal_transfers", [])):
+        return None
+    archive = transfer.get("archive")
+    if not archive or not transfer.get("from_context_id"):
+        return None
+    destination = historical_path(rel, archive)
+    digest = record.get("journal_archive_files", {}).get(destination)
+    if not digest or digest.startswith("stat:"):
+        return None
+    old = archived_context(project, archive)
+    current = jc.current(project)
+    _, path = _safe_path(project, destination)
+    if (old["context_id"] != transfer["from_context_id"] or current["context_id"] != transfer["to_context_id"]
+            or current.get("previous_archive") != archive or not path.is_file() or _sha256(path) != digest):
+        raise ValueError(f"Journal transfer source missing, changed or from another attempt: {rel}")
+    return {"archived_to": destination, "archived_sha256": digest}
+
+
+def archive_control_hashes(project, record):
+    """Only the control records actually moved by this round participate in reuse."""
+    result = {}
+    for rel in record.get("journal_archive_controls", {}):
+        _, path = _safe_path(project, rel)
+        result[rel] = _sha256(path) if path.is_file() else None
+    return result
 
 
 def retire_item(project, record, item_id, successor_id, reason, legacy_archive=None):

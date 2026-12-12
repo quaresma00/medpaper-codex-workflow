@@ -11,9 +11,10 @@ from .readiness import atomic_json
 RECEIPT = ".wf/submission_measurements.json"
 CHECKLIST = "08_submission/evidence/SUBMISSION_CHECKLIST.md"
 BEGIN, END = "<!-- medpaper measured begin -->", "<!-- medpaper measured end -->"
-RULE_FILES = [Path(__file__), *(Path(__file__).with_name(name + ".py") for name in
+RULE_FILES = [Path(__file__), *(Path(__file__).parent / (name + ".py") for name in
     ("wordtables", "submission", "journalrules", "journalspec", "determinism", "buildproof", "cslpatch", "qualitylimits",
-     "journalcontext", "guides", "guidelinerules", "submissionlayout", "journalportal")),
+     "journalcontext", "guides", "guidelinerules", "submissionlayout", "journalportal", "figureuploads",
+     "authorrevision", "checks/refs", "checks/polish")),
     Path(__file__).parents[1]/"manuscript/build_docx.py"]
 
 
@@ -64,6 +65,24 @@ def measure(project: Path) -> dict:
     rows.append({"file": "08_submission/portal_fields.json", "status": "FAIL" if portal_defects else "PASS",
                  "checks": "actual final-DOCX fields, typed journal limits and administrative binding", "defects": portal_defects})
     sources = {rel: _sha256(path) for rel, path in files.items()}
+    from .submissionlayout import PLAN, main_plan
+    from .figureuploads import ARTICLE
+    from .packagefreeze import _safe_path
+    plan_file = PLAN if (project / PLAN).is_file() else "01_protocol/artifact_plan.json"
+    if (project / plan_file).is_file():
+        sources[plan_file] = _sha256(project / plan_file)
+    if main_plan(project).get("supp_figures"):
+        from .buildproof import load as load_builds
+        builds = load_builds(project)
+        dependencies = {ARTICLE}
+        for item in manifest.get("items", []):
+            if item.get("file") in files and item.get("role") == "supplementary_figures":
+                dependencies.update(builds.get(item["file"], {}).get("entrypoints", []))
+                dependencies.update(row["file"] for row in main_plan(project)["supp_figures"] if row.get("file"))
+        for name in dependencies:
+            rel, path = _safe_path(project, name)
+            if path.is_file():
+                sources[rel] = _sha256(path)
     for rel in ("08_submission/bundle/manifest.json", "08_submission/docx_style.json",
                 "08_submission/submission_requirements.json", "08_submission/target_journal.json",
                 "08_submission/portal_fields.json", "00_input/author_info.json"):
@@ -80,10 +99,11 @@ def measure(project: Path) -> dict:
                     *(v["render"] for v in reviews.values() if v.get("context_id")==context["context_id"])]:
             sources[rel]=_sha256(project/rel)
         identity=jc.build_identity(project)
+        from .buildproof import load as builds
+        receipts=builds(project)
         for rel,path in files.items():
             if path.suffix.lower()==".docx":
-                from .buildproof import load as builds
-                receipt=builds(project).get(rel,{})
+                receipt=receipts.get(rel,{})
                 if any(receipt.get(k)!=v for k,v in identity.items()):
                     rows.append({"file":rel,"status":"FAIL","checks":"current journal build identity","defects":["DOCX has no matching current-context build receipt"]})
     engine = {str(path.resolve()): _sha256(path) for path in RULE_FILES}

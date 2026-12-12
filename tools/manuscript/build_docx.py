@@ -286,6 +286,10 @@ def normalize_docx(path: Path, style: dict, kind: str) -> None:
     _replace_manual_line_breaks(doc)
     from wfcore.journalspec import apply_docx
     apply_docx(doc, style.get("journal_profile", {}), kind)
+    if kind == "manuscript":
+        from wfcore.journalspec import aliases
+        from wfcore.submissionlayout import ensure_legend_page
+        ensure_legend_page(doc, aliases(style.get("journal_profile", {})))
     _format_reference_spacing(doc, style.get("reference_separator", "space"))
     paras = list(iter_paragraphs(doc))
     nonempty_seen = 0
@@ -321,7 +325,8 @@ def normalize_docx(path: Path, style: dict, kind: str) -> None:
             if original in {"Normal", "Body Text", "First Paragraph", "Compact"}:
                 p.style = body_style
             size = body_pt
-        p.paragraph_format.line_spacing = spacing
+        # Word multiplies the full image height by paragraph spacing.
+        p.paragraph_format.line_spacing = 1.0 if not text and next(p._p.iter(qn("w:drawing")), None) is not None else spacing
         p.paragraph_format.space_after = Pt(after)
         for run in p.runs:
             _set_run(run, font, size)
@@ -483,7 +488,7 @@ def audit_docx(path: Path, style: dict, kind: str = "",
                planned_figures: list[str] | None = None,
                legend_cap: int | None = None) -> list[str]:
     if kind in {"manuscript","figure_legends"} and planned_figures is None:
-        planned_figures=planned_figure_ids(scope=style.get("figure_legend_scope","all"))
+        planned_figures=planned_figure_ids(Path(style.get("journal_project",project_root())),style.get("figure_legend_scope","all"))
 
     problems: list[str] = []
     if not path.is_file():
@@ -496,8 +501,9 @@ def audit_docx(path: Path, style: dict, kind: str = "",
     from wfcore.journalspec import docx_problems
     problems += docx_problems(path, style.get("journal_profile", {}), Path(style.get("journal_project", project_root())), kind)
     from wfcore.wordtables import table_problems
-    problems.extend(table_problems(Document(path)))
-    for paragraph in Document(path).paragraphs:
+    document_obj = Document(path)
+    problems.extend(table_problems(document_obj))
+    for paragraph in document_obj.paragraphs:
         if paragraph.style is not None and paragraph.style.name == "Bibliography":
             match = re.match(r"^\s*(?:\[\d+\]|\d+[.)]?)([ \t\u00a0]*)", paragraph.text)
             expected = "\t" if style.get("reference_separator", "space") == "tab" else " "
@@ -590,7 +596,9 @@ def audit_docx(path: Path, style: dict, kind: str = "",
     if separator is not None and kind=="manuscript":
         try:
             from wfcore.submission import docx_sections
-            _,sections,_=docx_sections(path)
+            from wfcore.journalspec import aliases
+            labels = aliases(style.get("journal_profile", {}))
+            _,sections,_=docx_sections(path, {label.casefold(): key for key, label in labels.items()})
             references=sections.get("References","")
             observed=re.findall(r"(?m)^\s*\d+([.)\]])\s+",references)
             if not observed:
@@ -601,12 +609,15 @@ def audit_docx(path: Path, style: dict, kind: str = "",
                 nums={n.get(f"{{{W}}}numId"):n.find("w:abstractNumId",NS).get(f"{{{W}}}val") for n in numbering.findall("w:num",NS)} if numbering is not None else {}
                 abstracts={n.get(f"{{{W}}}abstractNumId"):n for n in numbering.findall("w:abstractNum",NS)} if numbering is not None else {}
                 active=False
-                for paragraph in root.findall(".//w:p",NS):
+                for paragraph in root.findall("w:body/w:p",NS):
                     paragraph_text="".join(t.text or "" for t in paragraph.findall(".//w:t",NS)).strip()
                     ps=paragraph.find("w:pPr/w:pStyle",NS)
                     sid=ps.get(f"{{{W}}}val","") if ps is not None else ""
-                    if sid in {"SectionHeading","Heading1"} and paragraph_text.casefold()=="references":active=True;continue
-                    if active and sid in {"SectionHeading","Heading1"}:break
+                    if sid in {"SectionHeading","Heading1"} and paragraph_text.casefold()==labels.get("References","References").casefold():active=True;continue
+                    if active and (sid in {"SectionHeading","Heading1"} or any(
+                        node.get(f"{{{W}}}name","").startswith("medpaper_table_")
+                        for node in paragraph.findall("w:bookmarkStart",NS)
+                    )):break
                     if not active:continue
                     numpr=paragraph.find("w:pPr/w:numPr",NS)
                     if numpr is None:
@@ -655,15 +666,27 @@ def audit_docx(path: Path, style: dict, kind: str = "",
         if planned_figures is None:
             problems.append(f"{path.name}: artifact_plan.json is missing or invalid")
         elif captions_inline:
-            problems.extend(caption_problems(Document(path),planned_figures,legend_cap))
+            problems.extend(caption_problems(document_obj,planned_figures,legend_cap))
         else:
+            from wfcore.submissionlayout import section_heading, starts_new_page
+            heading = section_heading(document_obj, heading_labels.get("Figure legends", "Figure legends"))
+            if heading is None or not starts_new_page(heading):
+                problems.append(f"{path.name}: the Figure legends section must begin on a fresh page")
+            if document_obj.tables and document_obj.sections[-1].orientation == WD_ORIENT.LANDSCAPE:
+                problems.append(f"{path.name}: restore portrait orientation after wide tables for Figure legends")
             problems.extend(f"{path.name}: {problem}" for problem in
                             _legend_problems(root, planned_figures, legend_cap,heading_labels.get("Figure legends","Figure legends")))
     elif kind == "figure_legends":
-        count = sum(1 for line in docx_text(path).splitlines()
-                    if line.strip().casefold() == "figure legends")
+        from wfcore.journalspec import aliases
+        name = aliases(style.get("journal_profile", {})).get("Figure legends", "Figure legends")
+        count = sum(1 for line in text.splitlines() if line.strip().casefold() == name.casefold())
         if count != 1:
             problems.append(f"{path.name}: expected one Figure legends heading, found {count}")
+        elif planned_figures is not None:
+            problems.extend(_legend_problems(root, planned_figures, legend_cap, name))
+    elif kind == "supplementary_figures":
+        from wfcore.figureuploads import check_pairs
+        problems.extend(check_pairs(path, Path(style["journal_project"]), legend_cap))
     if kind == "supplementary" and root.findall(".//w:tbl", NS):
         problems.append(
             f"{path.name}: supplementary Methods contains a table; package it as a separate "
@@ -706,6 +729,11 @@ def build(args) -> int:
     guard_outputs(project_root(), [args.output])
     output_before = replacement_baseline(project_root(), args.output)
     style = load_style(args.style_config)
+    scope = getattr(args, "legend_scope", None) or style.get("figure_legend_scope", "all")
+    if args.kind == "supplementary_figures":
+        scope = "supp"
+    if args.kind == "manuscript" and scope == "supp" and planned_figure_ids(scope="main"):
+        raise ValueError("Do not omit the planned main figure legends")
     if style.get("all_text_black") is not True or style.get("external_hyperlinks") is not False:
         print("style config must require black text and prohibit external hyperlinks", file=sys.stderr)
         return 2
@@ -732,11 +760,22 @@ def build(args) -> int:
         profile_inputs.append(title_source)
     if layout_enabled and args.kind=="title_page":
         profile_inputs.append(project_root()/"08_submission/integration/full_manuscript.md")
+    statements = submissionlayout.statements_source(project_root(), args.kind, layout)
+    if statements and statements.is_file():
+        profile_inputs.append(statements)
     if layout_enabled and args.kind=="manuscript" and layout["figures"]=="inline":
         for entry in submissionlayout.main_plan(project_root()).get("main_figures",[]):
             profile_inputs.append(project_root()/entry["file"])
+    from wfcore import figureuploads
+    if args.kind == "supplementary_figures":
+        supplementary = figureuploads.images(project_root())
+        profile_inputs.extend([project_root()/submissionlayout.PLAN, *supplementary.values()])
     patch_path = getattr(args, "csl_patch", None) or project_root()/"08_submission/integration/csl_patch.json"
-    patch_path = patch_path if patch_path.is_file() else None
+    if getattr(args, "csl_patch", None) and not patch_path.is_file():
+        raise ValueError("Explicit journal CSL patch is missing")
+    if not args.csl and not getattr(args, "csl_patch", None) and not args.bibliography and args.kind != "manuscript":
+        patch_path = None
+    patch_path = patch_path if patch_path and patch_path.is_file() else None
     if patch_path:
         if not args.csl: raise ValueError("CSL patch needs an explicitly sourced base --csl")
         profile_inputs.append(patch_path)
@@ -760,8 +799,20 @@ def build(args) -> int:
                 from wfcore.cslpatch import apply
                 used_csl = Path(folder)/"journal.csl"
                 apply(args.csl, patch_path, used_csl)
-            if reference_doc: run_pandoc(args.input,candidate,args.bibliography,used_csl,reference_doc=reference_doc)
-            else: run_pandoc(args.input, candidate, args.bibliography, used_csl)
+            inputs = args.input
+            if args.kind in {"manuscript","figure_legends","supplementary_figures"} and scope != "all":
+                source = "\n\n".join(p.read_text(encoding="utf-8") for p in inputs)
+                selected = figureuploads.select_markdown(source, scope, supplement=args.kind=="supplementary_figures")
+                if args.kind == "supplementary_figures":
+                    from wfcore.checks.refs import citekeys
+                    if citekeys(selected) and not args.bibliography:
+                        raise ValueError("Cited supplementary legends require the actual verified bibliography")
+                    figureuploads.verify_legend_source(project_root(), selected)
+                filtered = Path(folder)/"selected.md"
+                filtered.write_text(selected, encoding="utf-8")
+                inputs = [filtered]
+            if reference_doc: run_pandoc(inputs,candidate,args.bibliography,used_csl,reference_doc=reference_doc)
+            else: run_pandoc(inputs, candidate, args.bibliography, used_csl)
             if layout_enabled and args.kind in {"manuscript","title_page"}:
                 document=Document(candidate)
                 submissionlayout.apply_front(document,project_root(),args.kind,layout)
@@ -770,14 +821,24 @@ def build(args) -> int:
                     submissionlayout.place_figures(document,project_root(),layout,style)
                     submissionlayout.place_legends(document,project_root(),layout)
                 document.save(candidate)
+            elif args.kind == "supplementary_figures":
+                document=Document(candidate)
+                figureuploads.embed(document, supplementary, style)
+                document.save(candidate)
             elif tables:
                 from wfcore.wordtables import append_tables
                 document = Document(candidate)
-                append_tables(document, project_root(), tables, style)
+                if args.kind == "manuscript":
+                    # Older projects using --tables-json still need the same
+                    # reference/table/legend boundaries as a current journal build.
+                    submissionlayout.place_tables(document, project_root(), tables, style,
+                                                  {"tables": "after_references", "figure_legends": "end"})
+                else:
+                    append_tables(document, project_root(), tables, style)
                 document.save(candidate)
             normalize_docx(candidate, style, args.kind)
             problems = audit_docx(candidate, style, args.kind,
-                                  planned_figure_ids(scope=getattr(args,"legend_scope",None) or style.get("figure_legend_scope","all"))
+                                  planned_figure_ids(scope=scope)
                                   if args.kind in {"manuscript","figure_legends"} else None,
                                   figure_legend_cap())
             if problems:
@@ -802,6 +863,7 @@ def build(args) -> int:
                 ROOT/"tools/wfcore/cslpatch.py",
                 ROOT/"tools/wfcore/wordtables.py",
                 ROOT/"tools/wfcore/submissionlayout.py",
+                ROOT/"tools/wfcore/figureuploads.py" if scope != "all" else None,
                 project.parent/"pipeline/pipeline.toml", plan if plan.is_file() else None]
     observed = [p for p in observed if p is not None and p.is_file()]
     record_build(project, args.output, observed,
@@ -810,7 +872,7 @@ def build(args) -> int:
                              "csl":str(args.csl or ""),"tables_json":str(tables_path or ""),
                              "inputs":[str(p) for p in args.input], "csl_patch":str(patch_path or ""),
                              "reference_doc":str(reference_doc or ""),
-                             "legend_scope":getattr(args,"legend_scope",None) or style.get("figure_legend_scope","all")})
+                             "legend_scope":scope})
     print(f"built and audited {args.kind} -> {args.output}")
     return 0
 
@@ -829,7 +891,10 @@ def finalize(args) -> int:
         normalize_docx(candidate,style,args.kind)
         if content_digest(candidate) != before:
             raise ValueError("Final cleanup changed visible content; prior Word preserved")
-        problems=audit_docx(candidate,style,args.kind,planned_figure_ids(scope=style.get("figure_legend_scope","all")) if args.kind=="manuscript" else None,figure_legend_cap())
+        from wfcore.buildproof import load as load_receipts
+        receipt = load_receipts(project).get(args.output.resolve().relative_to(project).as_posix(), {})
+        scope = receipt.get("parameters", {}).get("legend_scope", style.get("figure_legend_scope", "all"))
+        problems=audit_docx(candidate,style,args.kind,planned_figure_ids(scope=scope) if args.kind in {"manuscript","figure_legends"} else None,figure_legend_cap())
         if problems:
             raise ValueError("Final cleanup QA failed: "+"; ".join(problems))
         if _sha256(args.output) != source_bytes:
@@ -898,7 +963,7 @@ def main() -> int:
     p = sub.add_parser("build")
     p.add_argument("--kind", required=True,
                    choices=["manuscript", "title_page", "cover_letter", "supplementary",
-                            "statements", "checklist_form", "coi_forms", "figure_legends", "tables"])
+                            "statements", "checklist_form", "coi_forms", "figure_legends", "supplementary_figures", "tables"])
     p.add_argument("--input", type=Path, action="append", required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--style-config", type=Path, required=True)

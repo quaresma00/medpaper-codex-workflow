@@ -32,7 +32,7 @@ P_RE = re.compile(r"\b[Pp]\s*([<>=≤≥])\s*(0?\.\d+(?:[eE][+-]?\d+)?)\b")
 
 def normalize_grouping(text):
     # Strict three-digit groups only: never merge a comma-separated list or round a value.
-    pattern=r"(?<![\w.,])([+\-−]?\d{1,3}(?:[,\u00a0\u2009\u202f]\d{3})+(?:\.\d+)?)(?![\w.,])"
+    pattern=r"(?<![\w.,])([+\-−]?\d{1,3}(?:[,\u00a0\u2009\u202f]\d{3})+(?:\.\d+)?)(?!\w|\.\d|,\d)"
     return re.sub(pattern,lambda m:re.sub(r"[,\u00a0\u2009\u202f]","",m[0]),text)
 
 
@@ -138,7 +138,7 @@ def _scrub(text: str) -> str:
     text = CITE_RE.sub(" ", text)
     text = ARTIFACT_RE.sub(" ", text)
     text = re.sub(r"\b[A-Za-z][A-Za-z0-9]*-\d+[A-Za-z]?\b", " ", text)  # codes, not measurements
-    text = re.sub(r"^\s*#{1,6}\s.*$", " ", text, flags=re.M)
+    text = re.sub(r"^[ \t]*#{1,6}[ \t]+[^\r\n]*$", " ", text, flags=re.M)
     text = re.sub(r"\b(?:90|95|99)%\s*(?:CI|confidence interval)\b", "CI", text, flags=re.I)
     text = re.sub(r"\b(19|20)\d{2}\s*[-\u2013]\s*(19|20)?\d{2}\b", " ", text)  # not scrubbed values
     return text
@@ -183,6 +183,10 @@ def _prose_offenders(ctx, rel, text, floats, strings, allowed):
     """
     if not rel.endswith("full_manuscript.md"):
         return _offenders(text, floats, strings, allowed)
+    from ..manuscript_scope import blank_spans, chapter_names, chapters
+    references = chapter_names({"References", "Reference", "Bibliography"}, ctx.project, rel)
+    text = blank_spans(text, [(start, end) for title, start, _, end in chapters(text)
+                             if title in references])
     source = ctx.p("07_manuscript/methods.md")
     block = source.read_text(encoding="utf-8").strip() if source.is_file() else ""
     if not block or text.count(block) != 1:
@@ -342,12 +346,12 @@ def numbers_cross_match(ctx: Ctx) -> Result:
                 if key.endswith(label.split()[-1]) or label in key:
                     matched_label = label
                     for v in vals:
-                        for m in NUM_RE.finditer(str(v)):
+                        for m in NUM_RE.finditer(normalize_grouping(str(v))):
                             pool.add(m.group(1))
         if not pool:
             continue
         checked += 1
-        body = ARTIFACT_RE.sub(" ", CITE_RE.sub(" ", sent))
+        body = _scrub(sent)
         for m in NUM_RE.finditer(body):
             tok = m.group(1)
             if tok in allowed or tok in pool:

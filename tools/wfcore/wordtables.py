@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 from docx.enum.section import WD_SECTION_START, WD_ORIENT
@@ -133,11 +134,19 @@ def append_tables(doc, project: Path, entries: list[dict], style: dict, *, inlin
             if any(isinstance(value, str) and value.startswith("=") for row in values for value in row):
                 raise ValueError("formula cells require an explicitly calculated value source; never render formulas as results")
             chars = [min(40, max(6, max(len(str(row[c] or "")) for row in values))) for c in range(ncol)]
+            # Preserve the approved column allocation, not spreadsheet fonts,
+            # colours or numeric formats. Token floors and page geometry still win.
+            from openpyxl.utils import get_column_letter
+            source_widths = []
+            for c in range(ncol):
+                dim = sheet.column_dimensions.get(get_column_letter(c + 1))
+                value = getattr(dim, "width", None)
+                source_widths.append(float(value) if value is not None and math.isfinite(float(value)) and float(value) > 0 else chars[c] + 3)
             estimated = sum(char * float(style["body_font_pt"]) * 10 + 216 for char in chars)
             portrait_width = Inches((8.5 if str(style["paper_size"]).upper() == "LETTER" else 8.2677) - 2 * float(style["margins_in"])).twips
             orientation = entry.get("orientation", "auto")
             if orientation == "auto":
-                orientation = "landscape" if ncol > 7 or estimated > portrait_width else "portrait"
+                orientation = "landscape" if sheet.page_setup.orientation == "landscape" or ncol > 7 or estimated > portrait_width else "portrait"
             current=doc.sections[-1]
             current_orientation="landscape" if current.orientation==WD_ORIENT.LANDSCAPE else "portrait"
             if inline and orientation==current_orientation:
@@ -158,29 +167,44 @@ def append_tables(doc, project: Path, entries: list[dict], style: dict, *, inlin
                 node = OxmlElement(f"w:{edge}"); node.set(qn("w:val"), "nil"); borders.append(node)
             table._tbl.tblPr.append(borders)
             width = section.page_width.twips - section.left_margin.twips - section.right_margin.twips
-            weights = [char + 3 for char in chars]
+            weights = source_widths
             widths = [int(width * weight / sum(weights)) for weight in weights]
             widths[-1] += width - sum(widths)
             # Protect unbreakable medical tokens; grow their column before shrinking text.
-            minimum = [max(len(token) for row in values for token in str(row[c] or "").split(" ") or [""]) * float(style["body_font_pt"]) * 10 + 180 for c in range(ncol)]
+            def indentation(source_cell, column):
+                return min(4, max(0, int(source_cell.alignment.indent or 0))) if column == 0 else 0
+            minimum = [max(max(len(token) for token in str(row[c] or "").split(" ") or [""]) * float(style["body_font_pt"]) * 10
+                           + Inches(.16 * indentation(sheet.cell(start + r, c + 1), c)).twips + 180
+                           for r, row in enumerate(values)) for c in range(ncol)]
             if sum(minimum) > width: raise ValueError("unbreakable table tokens exceed page width; revise journal layout/header labels, never silently shrink or drop values")
             spare = width - sum(minimum)
             widths = [int(amount + spare * weight / sum(weights)) for amount, weight in zip(minimum, weights)]
             widths[-1] += width - sum(widths)
             for column, amount in zip(table.columns, widths):
                 column.width = Twips(amount)
+            def style_cell(cell, source_cell, column, header):
+                paragraph = cell.paragraphs[0]
+                alignment = {"left": WD_ALIGN_PARAGRAPH.LEFT, "center": WD_ALIGN_PARAGRAPH.CENTER,
+                             "centerContinuous": WD_ALIGN_PARAGRAPH.CENTER, "right": WD_ALIGN_PARAGRAPH.RIGHT}
+                paragraph.alignment = alignment.get(source_cell.alignment.horizontal,
+                    WD_ALIGN_PARAGRAPH.LEFT if column == 0 else WD_ALIGN_PARAGRAPH.CENTER)
+                level = indentation(source_cell, column)
+                paragraph.paragraph_format.left_indent = Inches(.16 * level) if level else None
+                for run in paragraph.runs:
+                    run.bold = header or bool(source_cell.font.bold)
+                    run.italic = bool(source_cell.font.italic)
             for r, row in enumerate(values):
                 for c, value in enumerate(row):
                     cell = table.cell(r, c)
                     cell.text = "" if value is None else str(value)
                     cell.width = Twips(widths[c])
-                    paragraph = cell.paragraphs[0]
-                    paragraph.alignment = WD_ALIGN_PARAGRAPH.LEFT if c == 0 else WD_ALIGN_PARAGRAPH.CENTER
-                    for run in paragraph.runs:
-                        run.bold = r <= end - start
+                    style_cell(cell, sheet.cell(start + r, c + 1), c, r <= end - start)
+                # Keep a clinical label and its values on the same page. Word
+                # can still paginate a row taller than the printable page.
+                properties = table.rows[r]._tr.get_or_add_trPr()
+                properties.append(OxmlElement("w:cantSplit"))
                 if r <= end - start:
-                    repeat = OxmlElement("w:tblHeader")
-                    table.rows[r]._tr.get_or_add_trPr().append(repeat)
+                    properties.append(OxmlElement("w:tblHeader"))
             for merged in sheet.merged_cells.ranges:
                 if merged.max_row < start or merged.min_row > last:
                     continue
@@ -191,8 +215,7 @@ def append_tables(doc, project: Path, entries: list[dict], style: dict, *, inlin
                 cell = table.cell(merged.min_row - start, merged.min_col - 1).merge(
                     table.cell(merged.max_row - start, merged.max_col - 1))
                 cell.text = "" if value is None else str(display(value))
-                for run in cell.paragraphs[0].runs:
-                    run.bold = merged.max_row <= end
+                style_cell(cell, sheet.cell(merged.min_row, merged.min_col), merged.min_col - 1, merged.max_row <= end)
             for r, row in enumerate(table.rows):
                 from docx.table import _Cell
                 for tc in row._tr.tc_lst:

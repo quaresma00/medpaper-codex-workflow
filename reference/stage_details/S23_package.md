@@ -56,8 +56,8 @@ Check double-blind supplements and document metadata, not only the main manuscri
    then concise Figure legends as the final section. There must be exactly one
    `Figure legends` section title, exactly one heading per figure, and the legend body must
    not repeat `Figure N` immediately after its heading. Build separate figure
-   legend Word files only when the journal explicitly asks. The legends remain in the
-   manuscript; a required inline-caption clause changes their position, independently of
+   legend Word files only when the journal explicitly asks. The main legends remain in the
+   manuscript. A required inline-caption clause changes their position, independently of
    separate image uploads. Resolve any explicit inline table/image rule with exact current
    evidence through `submission_layout`, never the executor's preference.
 6. Add figures and tables in the exact editable/separate forms required by the journal.
@@ -73,6 +73,27 @@ Check double-blind supplements and document metadata, not only the main manuscri
    the title_page command above is conditional on blinding or an explicit separate-upload
    requirement. Use Supplemental_File_<n>_<description> names for supplements unless explicitly
    mandated otherwise. Do not create an extra title page or embed images for convenience.
+   **Combined supplementary figures, only when appropriate to the current upload list.**
+   Keep the reviewed complete legend chapter in the integration source. For split delivery
+   add `--legend-scope main` to the manuscript build and set its manifest item to
+   `"legend_scope":"main"`. Leave all prose references intact. Build the supplement from
+   the same approved legends in `integration/figure_legends.md` (one Figure legends H1,
+   numbered Figure S1, Figure S2 subheadings), in journal plan order. Confirm the source
+   agrees with the S captions in the integration manuscript. Use the current journal's
+   bibliography/CSL if those captions cite literature. Example for an uncited supplement:
+
+```powershell
+.\.venv\Scripts\python.exe tools/manuscript/build_docx.py build --kind supplementary_figures --input project/08_submission/integration/figure_legends.md --output project/08_submission/bundle/Supplemental_File_1_Supplementary_Figures.docx --style-config project/08_submission/docx_style.json
+```
+
+   Use the next correct supplement number and manifest role `supplementary_figures`. The
+   builder places each actual planned raster above its own legend and records the real
+   sources. Read the rendered pages for scale, legibility and page breaks. For a required
+   PDF, export the checked Word through Word or use the journal's required production path,
+   then review the actual PDF pages. Only the required format goes in the upload list.
+   If the journal wants separate images, use those slots and retain the required caption
+   destination. Never create an extra combined document just to satisfy a default.
+
 7. After all affected DOCX files are final, derive portal text/counts from them:
 ```
 .\.venv\Scripts\python.exe tools/manuscript/submission_fields.py

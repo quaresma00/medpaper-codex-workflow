@@ -112,7 +112,9 @@ def completion_marks(project, record, payload):
             if rel not in observed:
                 observed[rel] = revision._file_identity(path, rel, path.stat()) if path.is_file() else None
             if observed[rel] is None:
-                if old is None: raise ValueError(f"Completion source is missing: {rel}")
+                from .journalrevision import archived_source
+                if old is None and not archived_source(project, record, pending[row["id"]], rel):
+                    raise ValueError(f"Completion source is missing: {rel}")
                 deleted.append(rel)
             elif old is not None and observed[rel] == old:
                 checked.append(rel)

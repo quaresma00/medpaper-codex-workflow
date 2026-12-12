@@ -1,8 +1,8 @@
 """Bind submission DOCX visible text to the S23 package build.
 
 Binary Word changes are allowed after capture when visible text is unchanged, which permits
-manual layout work. Any text drift or upstream-source drift requires a workflow rewind and a
-new S23 build/capture.
+manual layout work. Resolve text or upstream-source drift in the owning source and rebuild
+only the affected uploads through the current revision.
 """
 from __future__ import annotations
 
@@ -84,7 +84,11 @@ def build_baseline(project: Path) -> dict:
     manifest_path, manifest = _manifest(project)
     records: list[dict] = []
     seen: set[str] = set()
+    from .buildproof import load as build_receipts, content_digest, inputs_current
+    receipts = build_receipts(project)
     for item in manifest.get("items", []):
+        if item.get("upload", True) is False:
+            continue
         raw = str(item.get("file", "")).strip()
         rel, path = _safe_path(project, raw)
         if path.suffix.casefold() != ".docx":
@@ -95,8 +99,7 @@ def build_baseline(project: Path) -> dict:
         if not path.is_file():
             raise ValueError(f"manifest DOCX missing: {rel}")
         role = str(item.get("role", "")).strip().casefold()
-        from .buildproof import load as build_receipts, content_digest, inputs_current
-        receipt = build_receipts(project).get(rel, {})
+        receipt = receipts.get(rel, {})
         source_raw = str(item.get("source") or item.get("build_entrypoint") or
                          next(iter(receipt.get("entrypoints", [])), "") or DEFAULT_SOURCES.get(role, "")).strip()
         record = {
@@ -107,7 +110,7 @@ def build_baseline(project: Path) -> dict:
             "content_sha256": content_digest(path),
         }
         if receipt:
-            if not inputs_current(receipt) or content_digest(path) != receipt.get("content_sha256"):
+            if not inputs_current(receipt) or record["content_sha256"] != receipt.get("content_sha256"):
                 raise ValueError(f"{rel}: actual builder inputs/content changed; rebuild, do not bless manual text edits")
             record["build"] = receipt
         upstream = {r: _sha256_file(_safe_path(project,r)[1]) for r in item.get("source_files", [])}
@@ -124,6 +127,7 @@ def build_baseline(project: Path) -> dict:
         raise ValueError("manifest contains no DOCX files to bind")
     return {
         "schema_version": 1,
+        "uploads_only": True,
         "captured_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "manifest": MANIFEST_REL,
         "manifest_sha256": _sha256_file(manifest_path),
@@ -164,6 +168,8 @@ def verify_baseline(project: Path) -> tuple[bool, list[str], int]:
 
     current_docx: set[str] = set()
     for item in manifest.get("items", []):
+        if baseline.get("uploads_only") and item.get("upload", True) is False:
+            continue
         try:
             rel, path = _safe_path(project, str(item.get("file", "")))
         except ValueError as exc:

@@ -188,6 +188,10 @@ def adopt_layout(project: Path, managed: Path, author: Path, *, managed_sha256: 
             or State(project).load().current != "S24_package_human_review"):
         raise ValueError("Open and seal a scoped S24 package layout revision before adoption")
     rel, prior = managed_source(project, managed)
+    from .journalcontext import build_identity
+    identity = build_identity(project)
+    if any(prior.get(k) != v for k, v in identity.items()):
+        raise ValueError("The managed Word file was built for a different journal or configuration")
     revision.guard_outputs(project, [managed])
     report = compare(managed, author)
     if report["managed_sha256"].casefold() != managed_sha256.casefold() or report["author_sha256"].casefold() != author_sha256.casefold():
@@ -225,13 +229,15 @@ def adopt_layout(project: Path, managed: Path, author: Path, *, managed_sha256: 
             raise ValueError("Author Word or source inputs changed during import; inspect again")
         os.replace(temporary, managed)
         replaced = True
-        if not buildproof.inputs_current(prior) or _sha256(author)!=report["author_sha256"]:
+        if not buildproof.inputs_current(prior) or _sha256(author)!=report["author_sha256"] or build_identity(project)!=identity:
             raise ValueError("Author Word or source inputs changed during import; inspect again")
         sources = [Path(p) for p in prior["sources"]] + [snapshot, Path(__file__).resolve()]
         entrypoints = [project / p for p in prior.get("entrypoints", [])]
+        inherited = {k: v for k, v in prior.get("parameters", {}).items()
+                     if k in {"csl", "reference_doc", "legend_scope"} and v}
         revision.record_build(project, managed, sources, entrypoints=entrypoints,
                               tool="tools/manuscript/author_revision.py",
-                              parameters={"operation": "author-layout-import", "previous_managed_sha256": report["managed_sha256"],
+                              parameters={**inherited, "operation": "author-layout-import", "previous_managed_sha256": report["managed_sha256"],
                                           "author_sha256": report["author_sha256"], "previous_builder": prior["tool"],
                                           "prior_content_sha256": prior["content_sha256"]})
     except BaseException:

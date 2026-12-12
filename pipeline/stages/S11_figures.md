@@ -32,8 +32,9 @@ clinical content, and an available helper is not a reason to add an analysis or 
    No additional routine user approval stop is introduced.
 2. Write one source per figure. Source tools/figures/r_style.R and read declared executed
    results with medpaper_result(). Centralize theme, font, physical size, palette and panel
-   layout. Use medpaper_theme() and medpaper_save(); pass actual component ggplots in
-   panels=list(p1,p2,...) for composites. Use patchwork/grid instead of repeated pixel nudges.
+   layout. Use medpaper_theme() and medpaper_save(); native patchwork components are collected
+   automatically. Custom/grid compositions may supply their actual components through
+   panels=list(p1,p2,...). Use patchwork/grid instead of repeated pixel nudges.
    The plot expression is the source of truth; labels and uncertainty come from real results.
 3. Run only the requested figure:
 ```powershell

@@ -266,6 +266,14 @@ proven presentation amendment preserves its approval lineage and needs only actu
 checks and changed-page inspection; do not demand another independent audit or author answer.
 Unchanged artifacts may be reused; rebuild only the changed artifact and its actual dependants.
 
+A closed correction records the files as they were accepted at that checkpoint. After the
+checkpoint has genuinely passed, normal later writing is checked by its current owners and
+scientific/package freezes, not by forcing those working files back to every earlier round's
+bytes. Historical incomplete rounds and archived journal files remain checked. A validated
+in-scope deletion supersedes an old receipt; do not erase its history or reset a snapshot to
+hide a missing file. Review closure publishes the actual author handoff before committing
+closed state, so an I/O failure can be corrected and retried without fabricated completion.
+
 ## Rebuild and resume
 
 The batch above is the single feedback record. Read the active item and real consumers;

@@ -458,10 +458,19 @@ def _audit_docx(path: Path, style: dict, role: str,
                 problems.extend(f"{path.name}: {problem}" for problem in
                                 _docx_legend_problems(root, planned_figures, legend_cap,heading_labels.get("Figure legends","Figure legends")))
     elif role == "figure_legends":
-        count = sum(1 for line in raw_text.splitlines()
-                    if line.strip().casefold() == "figure legends")
+        from ..journalspec import aliases
+        name = aliases(style.get("journal_profile", {})).get("Figure legends", "Figure legends")
+        count = sum(1 for line in raw_text.splitlines() if line.strip().casefold() == name.casefold())
         if count != 1:
             problems.append(f"{path.name}: expected one Figure legends heading, found {count}")
+        elif planned_figures is not None:
+            problems.extend(_docx_legend_problems(root, planned_figures, legend_cap, name))
+    elif role == "supplementary_figures":
+        from ..figureuploads import check_pairs
+        try:
+            problems.extend(check_pairs(path, Path(style["journal_project"]), legend_cap))
+        except (OSError, ValueError, KeyError) as exc:
+            problems.append(str(exc))
     if role == "supplementary" and root.findall(".//w:tbl", NS):
         problems.append(
             f"{path.name}: supplementary Methods contains a table instead of a separate "

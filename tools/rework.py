@@ -212,7 +212,7 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
             raise ValueError("non-scientific revision may not edit scientific analysis sources")
         if change_type == "layout" and any(s.replace("\\", "/").endswith(".md") for s in sources):
             raise ValueError("Markdown wording changes are not layout-only")
-        if any(s.replace("\\", "/").startswith((".wf/", "temp/", "08_submission/releases/")) for s in sources):
+        if any(s.replace("\\", "/").startswith((".wf/", "temp/", "08_submission/releases/", "08_submission/journal_archives/")) for s in sources):
             raise ValueError("workflow controls, scratch and immutable releases are not editable revision sources")
         if item.get("changed_fields"):
             raise ValueError("field-level pruning is not supported; declare file consumers conservatively")
@@ -468,9 +468,12 @@ def _cmd_mark(args, project: Path, state: State) -> int:
         checked_files.append({"path":normalized,"sha256":digest}); changed_names.add(normalized)
     for rel in getattr(args, "deleted_file", []):
         normalized, source = scoped._safe_path(project, rel)
-        if normalized not in revision.get("baseline", {}) or source.exists():
-            raise ValueError("deletion receipt needs an existing baseline source that is now absent")
-        changed.append({"path": normalized, "deleted": True, "sha256": "DELETED"}); changed_names.add(normalized)
+        from wfcore.journalrevision import archived_source
+        archived = archived_source(project, revision, item, normalized)
+        if source.exists() or (normalized not in revision.get("baseline", {}) and not archived):
+            raise ValueError("deletion receipt needs an absent baseline source or a verified move in this journal switch")
+        changed.append({"path": normalized, "deleted": True, "sha256": "DELETED", **(archived or {})})
+        changed_names.add(normalized)
     required_sources = {Path(rel).as_posix() for rel in item.get("affected_sources", [])}
     missing_sources = sorted(required_sources - changed_names)
     if missing_sources:

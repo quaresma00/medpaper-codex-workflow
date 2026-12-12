@@ -65,22 +65,102 @@ def policy(project: Path, target=None) -> dict:
     if figure_legends == "inline": _evidence(project, settings, "figure_legends")
     if tables == "inline": _evidence(project, settings, "tables")
     if separate: _evidence(project, settings, "separate_title_page")
+    if "title_page_statements" in settings:
+        _evidence(project, settings, "title_page_statements")
+        _statement_blocks(settings["title_page_statements"])  # validate placement before authors are collected
     filenames = settings.get("supplement_filenames", {})
     if not isinstance(filenames, dict) or any(not isinstance(k, str) or not isinstance(v, str) or Path(v).name != v for k, v in filenames.items()):
         raise ValueError("supplement_filenames must map actual item IDs/roles to safe exact filenames")
     if filenames: _evidence(project, settings, "supplement_filenames")
     return {"figures": figures, "figure_legends":figure_legends, "tables": tables,
             "separate_title_page": bool(target.get("blinded_main_manuscript")) or separate,
+            "title_page_statements": settings.get("title_page_statements"),
             "blinded": bool(target.get("blinded_main_manuscript")), "supplement_filenames": filenames}
 
 
-def admin_lines(project: Path) -> list[str]:
+_STATEMENT_FIELDS = {
+    "funding", "conflicts", "ethics_approval", "consent_to_participate", "consent_for_publication",
+    "informed_consent", "data_availability", "code_availability", "author_contributions",
+    "acknowledgements", "trial_registration", "prior_presentation", "guarantor", "final_approval",
+}
+
+
+def statements_source(project, role, settings):
+    if (settings and settings.get("title_page_statements") and
+            (role == "title_page" or (role == "manuscript" and not settings["separate_title_page"]))):
+        return project / "08_submission/integration/statements.md"
+    return None
+
+
+def _declaration_labels(key, label):
+    aliases = {"conflicts": ["Conflicts of interest", "Conflict of interest", "Competing interests"],
+               "ethics_approval": ["Ethical approval", "Ethics statement", "Ethics"],
+               "funding": ["Funding sources", "Funding statement", "Financial support"],
+               "acknowledgements": ["Acknowledgments"], "data_availability": ["Data availability statement"]}
+    return {name.strip().rstrip(":").strip().casefold() for name in [key.replace("_", " "), label, *aliases.get(key, [])]}
+
+
+def _matched_statement(text, key, label, value):
+    """Only reuse an unambiguous section with the actual approved wording."""
+    labels = _declaration_labels(key, label)
+    matches = []
+    sections = list(re.finditer(r"(?m)^#{1,6}[ \t]+(.+?)[ \t]*$", text))
+    for index, heading in enumerate(sections):
+        if heading[1].strip().rstrip(":").casefold() in labels:
+            end = sections[index+1].start() if index+1 < len(sections) else len(text)
+            matches.append(text[heading.end():end].strip())
+    for row in re.finditer(r"(?m)^[ \t]*(?:\*\*)?([^:\n*]+?)(?:\*\*)?:(?:\*\*)?[ \t]*(.+)$", text):
+        if row[1].strip().casefold() in labels: matches.append(row[2].strip())
+    if not matches: return value
+    if len(matches) != 1 or " ".join(matches[0].split()) != " ".join(value.split()):
+        raise ValueError(f"{key}: duplicate or conflicting declarations in statements.md and author_info.json")
+    return matches[0]
+
+
+def _statement_blocks(spec, facts=None, statements=""):
+    """The journal selects and orders fields. Only confirmed S21 facts supply their text."""
+    if not isinstance(spec, dict) or set(spec) - {"heading", "fields"}:
+        raise ValueError("title_page_statements needs fields and an optional section heading")
+    heading, fields = spec.get("heading", ""), spec.get("fields")
+    if not isinstance(heading, str) or not isinstance(fields, list) or not fields:
+        raise ValueError("title_page_statements needs an ordered nonempty field list")
+    heading = heading.strip()
+    blocks = [(heading, True)] if heading else []
+    seen, labels = set(), set()
+    for item in fields:
+        if not isinstance(item, dict) or set(item) != {"field", "label"}:
+            raise ValueError("Use only a field key and its journal label, never a second declaration value")
+        key, label = item["field"], item["label"]
+        if not isinstance(key, str) or key not in _STATEMENT_FIELDS or key in seen:
+            raise ValueError("Duplicate or unknown title-page declaration field")
+        if not isinstance(label, str) or not (label := label.strip().rstrip(":").strip()) or label.casefold() in labels:
+            raise ValueError("Title-page declarations require distinct nonempty labels")
+        seen.add(key)
+        labels.add(label.casefold())
+        if facts is None:
+            continue
+        value = facts.get(key)
+        if not isinstance(value, str):
+            raise ValueError(f"Missing confirmed title-page text for author_info.json field {key}")
+        prefix, sep, rest = value.partition(":")
+        value = rest.strip() if sep and prefix.strip().casefold() in _declaration_labels(key, label) else value.strip()
+        if value.casefold() in {"", "todo", "tbd", "pending", "unknown"}:
+            raise ValueError(f"Missing confirmed title-page text for author_info.json field {key}")
+        if statements: value = _matched_statement(statements, key, label, value)
+        if heading:
+            blocks.extend([(label, True), (value, False)])
+        else:
+            blocks.append((f"{label}: {value}", False))
+    return blocks
+
+
+def _admin_blocks(project: Path, role, settings):
     facts = _load(project, AUTHOR_FACTS)
     if not isinstance(facts, dict): raise ValueError("Actual author_info.json is required before submission builds")
     authors, affiliations, corresponding = facts.get("authors"), facts.get("affiliations"), facts.get("corresponding")
     if not isinstance(authors, list) or not authors or not affiliations or not isinstance(corresponding, dict):
         raise ValueError("Complete ordered authors, affiliations and corresponding-author facts at S21")
-    names, orcids = [], []
+    names, orcids, author_names = [], [], set()
     for author in authors:
         if not isinstance(author, dict): raise ValueError("Each author needs actual name and affiliation links in author_info.json")
         name = str(author.get("name") or author.get("full_name") or "").strip()
@@ -88,7 +168,12 @@ def admin_lines(project: Path) -> list[str]:
         links = author.get("affiliations", author.get("affiliation_ids", []))
         if isinstance(links, (str, int)): links = [links]
         if not isinstance(links, list) or not links: raise ValueError(f"{name}: actual affiliation links required")
-        names.append(name + " (" + ", ".join(map(str, links)) + ")")
+        author_names.add(" ".join(name.casefold().split()))
+        degrees = author.get("degrees") or author.get("degree") or []
+        if isinstance(degrees, str): degrees = [degrees]
+        if not isinstance(degrees, list) or any(not isinstance(d, str) or not d.strip() for d in degrees):
+            raise ValueError("Author degrees must be supplied text or an ordered list of qualifications")
+        names.append(", ".join([name, *(d.strip() for d in degrees)]) + " (" + ", ".join(map(str, links)) + ")")
         orcid = str(author.get("orcid") or author.get("ORCID") or "").strip()
         if orcid:
             orcid = re.sub(r"^https?://orcid\.org/", "", orcid)
@@ -103,6 +188,7 @@ def admin_lines(project: Path) -> list[str]:
     else: raise ValueError("affiliations must be an ordered list or ID mapping")
     ids = set()
     for key, row in rows:
+        if str(key) in ids: raise ValueError("Duplicate author affiliation ID")
         ids.add(str(key))
         if isinstance(row, dict):
             value = row.get("name") or row.get("text") or row.get("affiliation")
@@ -117,27 +203,46 @@ def admin_lines(project: Path) -> list[str]:
     name = str(corresponding.get("name") or corresponding.get("full_name") or "").strip()
     email = str(corresponding.get("email") or "").strip()
     if not name or not email or "@" not in email: raise ValueError("Actual corresponding-author name and email required")
-    contact = [name, *[str(corresponding[k]) for k in ("address", "phone", "telephone") if corresponding.get(k)], email]
+    if " ".join(name.casefold().split()) not in author_names:
+        raise ValueError("Corresponding author does not match the ordered author list")
+    contact = [name, *dict.fromkeys(str(corresponding[k]).strip() for k in ("address", "phone", "telephone", "tel")
+                                     if corresponding.get(k)), email]
     lines.append("Correspondence: " + "; ".join(contact))
     if orcids: lines.append("ORCID: " + "; ".join(orcids))
     extra=facts.get("title_page_fields",{})
     if not isinstance(extra,dict): raise ValueError("title_page_fields must be a map of actual required administrative fields")
+    reference_labels = []
     for label,value in extra.items():
-        if not isinstance(label,str) or not isinstance(value,(str,int,float)) or not str(value).strip():
+        if not isinstance(label,str) or not label.rstrip(":").strip() or type(value) not in (str,int,float) or not str(value).strip():
             raise ValueError("Title-page extra fields need actual labels/values")
+        if re.fullmatch(r"(?:number\s+of\s+references|reference\s+count|references)", label.rstrip(":").strip(), re.I):
+            reference_labels.append(label.rstrip(":").strip())
+            continue
         lines.append(label.rstrip(":")+": "+str(value))
     # Retain the already-supported optional reference-count field, deriving it from
     # actual citations rather than the candidate library or a second hand-entered count.
     title_source=project/"08_submission/integration/title_page.md"
-    if title_source.is_file():
-        from .checks.refs import declared_reference_counts,actual_reference_count
-        declared=declared_reference_counts(title_source.read_text(encoding="utf-8"))
-        if declared:
-            if len(declared)!=1: raise ValueError("Duplicate title-page reference count")
-            if not any(re.search(r"reference",label,re.I) for label in extra):
-                manuscript=(project/"08_submission/integration/full_manuscript.md").read_text(encoding="utf-8")
-                lines.append("Number of references: "+str(actual_reference_count(manuscript)))
-    return [re.sub(r"\s+", " ", line).strip() for line in lines]
+    from .checks.refs import declared_reference_counts, journal_reference_count
+    declared = declared_reference_counts(title_source.read_text(encoding="utf-8")) if title_source.is_file() else []
+    if len(declared) > 1 or len(reference_labels) > 1: raise ValueError("Duplicate title-page reference count")
+    if declared or reference_labels:
+        manuscript = (project/"08_submission/integration/full_manuscript.md").read_text(encoding="utf-8")
+        lines.append((reference_labels or ["Number of references"])[0] + ": " + str(journal_reference_count(project, manuscript)))
+    blocks = [(line, False) for line in lines]
+    source = statements_source(project, role, settings)
+    if source:
+        spec = settings["title_page_statements"]
+        reserved = {label for item in spec["fields"] for label in _declaration_labels(item["field"], item["label"])}
+        if any(label.strip().rstrip(":").strip().casefold() in reserved for label in extra):
+            raise ValueError("Do not duplicate a selected declaration in title_page_fields")
+        blocks.extend(_statement_blocks(spec, facts, source.read_text(encoding="utf-8") if source.is_file() else ""))
+    return [(re.sub(r"\s+", " ", line).strip(), heading) for line, heading in blocks]
+
+
+def admin_lines(project: Path, role="manuscript") -> list[str]:
+    settings = policy(project)
+    if role == "manuscript" and settings["blinded"]: return []
+    return [line for line, _ in _admin_blocks(project, role, settings)]
 
 
 def manuscript_title(project):
@@ -197,8 +302,8 @@ def apply_front(doc, project, role, settings):
     after = title._p
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
-    for index,line in enumerate(admin_lines(project)):
-        p = doc.add_paragraph(line)
+    for index, (line, heading) in enumerate(_admin_blocks(project, role, settings)):
+        p = doc.add_paragraph(line, style="Heading 2" if heading else None)
         marker=OxmlElement("w:bookmarkStart");marker.set(qn("w:id"),str(50000+index));marker.set(qn("w:name"),f"medpaper_admin_{index}")
         p._p.insert(0,marker)
         end=OxmlElement("w:bookmarkEnd");end.set(qn("w:id"),str(50000+index));p._p.append(end)
@@ -210,12 +315,76 @@ def apply_front(doc, project, role, settings):
         after.addnext(p._p)
 
 
+def section_heading(doc, label):
+    """Locate a real body heading before or after the hierarchy is flattened."""
+    from docx.oxml.ns import qn
+    for p in doc.paragraphs:
+        if p.text.strip().casefold() != label.casefold():
+            continue
+        if (p.style is not None and p.style.style_id == "Heading1") or any(
+            node.get(qn("w:name"), "").startswith("medpaper_section_")
+            for node in p._p.iter(qn("w:bookmarkStart"))
+        ):
+            return p._p
+    return None
+
+
+def _section_layout(heading):
+    # In OOXML the *following* section's type determines how it begins.
+    from docx.oxml.ns import qn
+    node = heading
+    while node is not None:
+        if node.tag == qn("w:sectPr"):
+            return node
+        props = node.find(qn("w:pPr") + "/" + qn("w:sectPr"))
+        if props is not None:
+            return props
+        node = node.getnext()
+    return None
+
+
+def starts_new_page(heading):
+    """Inspect only the gap after the last visible content, never an earlier page."""
+    from docx.oxml.ns import qn
+    visible = {qn("w:drawing"), qn("w:pict"), qn("w:object")}
+    def content(node):
+        return node.tag in visible or (node.tag == qn("w:t") and (node.text or "").strip())
+    def page(node):
+        return node.tag == qn("w:br") and node.get(qn("w:type")) == "page"
+    for node in heading.iter():
+        if content(node): break
+        if page(node): return True
+    for block in heading.itersiblings(preceding=True):
+        if block.tag in {qn("w:bookmarkStart"), qn("w:bookmarkEnd"), qn("w:proofErr")}:
+            continue
+        if block.tag != qn("w:p"): return False
+        if block.find(qn("w:pPr") + "/" + qn("w:sectPr")) is not None:
+            layout = _section_layout(heading)
+            kind = layout.find(qn("w:type")) if layout is not None else None
+            if layout is not None and (kind is None or kind.get(qn("w:val")) in {"nextPage", "oddPage", "evenPage"}):
+                return True
+        for node in reversed(list(block.iter())):
+            if content(node): return False
+            if page(node): return True
+    return True
+
+
+def ensure_legend_page(doc, labels):
+    """One break for end legends, including a manuscript with no main tables."""
+    from docx.enum.text import WD_BREAK
+    heading = section_heading(doc, labels.get("Figure legends", "Figure legends"))
+    if heading is not None and not starts_new_page(heading):
+        boundary = doc.add_paragraph()
+        boundary.add_run().add_break(WD_BREAK.PAGE)
+        heading.addprevious(boundary._p)
+
+
 def place_tables(doc, project, entries, style, settings):
     from .wordtables import append_tables
     from docx.oxml.ns import qn
     body = doc.element.body
     if settings["tables"] == "after_references":
-        legend = next((p._p for p in doc.paragraphs if p.text.strip().casefold() == "figure legends"), None)
+        legend = section_heading(doc, "Figure legends")
         if legend is None: raise ValueError("Main tables need the final Figure legends boundary")
         before = set(body)
         append_tables(doc, project, entries, style)
@@ -228,15 +397,15 @@ def place_tables(doc, project, entries, style, settings):
         _insert_before(body, added, legend)
         # Invisible section identity stops reference/word counts before table captions.
         # A visible generic "Tables" heading is unnecessary to read these medical tables.
-        caption_text=str(entries[0].get("caption") or "").strip()
-        caption=next((p for p in doc.paragraphs if caption_text and p.text.strip()==caption_text),None)
-        if caption is None:
-            caption=next((p for p in doc.paragraphs if p.text.strip().casefold().startswith(str(entries[0]["id"]).casefold()+".")),None)
+        caption = next((node for node in added if node.tag == qn("w:p") and any(
+            mark.get(qn("w:name"), "").startswith("medpaper_table_")
+            for mark in node.iter(qn("w:bookmarkStart"))
+        )), None)
         if caption is None: raise ValueError("Actual main-table caption boundary missing")
         marker=__import__("docx.oxml",fromlist=["OxmlElement"]).OxmlElement("w:bookmarkStart")
         marker.set(qn("w:id"),"59000");marker.set(qn("w:name"),"medpaper_section_tables")
-        caption._p.insert(0,marker)
-        end=__import__("docx.oxml",fromlist=["OxmlElement"]).OxmlElement("w:bookmarkEnd");end.set(qn("w:id"),"59000");caption._p.append(end)
+        caption.insert(0,marker)
+        end=__import__("docx.oxml",fromlist=["OxmlElement"]).OxmlElement("w:bookmarkEnd");end.set(qn("w:id"),"59000");caption.append(end)
     else:
         tails={}
         for entry in entries:
@@ -263,15 +432,6 @@ def place_tables(doc, project, entries, style, settings):
             for node in added:
                 body.remove(node); after.addnext(node); after = node
             tails[anchor]=after
-        if settings["figure_legends"]=="end":
-            # Flat headings cannot use keepNext/pageBreakBefore. A real page break
-            # keeps the final caption section from stranding its heading after
-            # an inline table, without inserting blank table sections.
-            legend=next((p._p for p in doc.paragraphs if p.text.strip().casefold()=="figure legends"),None)
-            if legend is not None:
-                from docx.enum.text import WD_BREAK
-                boundary=doc.add_paragraph();boundary.add_run().add_break(WD_BREAK.PAGE)
-                legend.addprevious(boundary._p)
 
 
 def place_figures(doc, project, settings,style):
@@ -296,7 +456,8 @@ def place_legends(doc,project,settings):
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     paragraphs=list(doc.paragraphs)
-    start=next((i for i,p in enumerate(paragraphs) if p.text.strip().casefold()=="figure legends"),None)
+    heading=section_heading(doc, "Figure legends")
+    start=next((i for i,p in enumerate(paragraphs) if p._p is heading),None)
     if start is None: raise ValueError("Canonical Figure legends source is missing")
     blocks=[];current=None
     for p in paragraphs[start+1:]:
@@ -371,15 +532,20 @@ def docx_problems(path, project, role):
         if role == "title_page" and not settings["separate_title_page"]: problems.append("unexpected separate title-page upload")
         if role == "title_page" or not settings["blinded"]:
             try:
-                expected = admin_lines(project)
-                front = texts[:next((i for i, t in enumerate(texts) if t.casefold() == labels.get("Abstract","Abstract").casefold()),len(texts))]
-                if any(front.count(line) != 1 for line in expected): problems.append("author information is missing, duplicated or differs from author_info.json")
+                expected = [line for line, _ in _admin_blocks(project, role, settings)]
+                front = [t for t in texts if t]
+                if role == "manuscript":
+                    front = front[:next((i for i, t in enumerate(front) if t.casefold() == labels.get("Abstract","Abstract").casefold()),len(front))]
+                if (front[1:1+len(expected)] != expected or
+                        (role == "title_page" and len(front) != 1+len(expected)) or
+                        any(t in expected for t in front[1+len(expected):])):
+                    problems.append("author information or required title-page statements differ from the ordered author_info.json source")
             except (OSError, ValueError) as exc: problems.append(str(exc))
         if role == "manuscript":
             if settings["figures"] == "separate" and doc.inline_shapes: problems.append("figures are embedded although the current guide does not require inline figures")
             body = list(doc.element.body)
-            refs_p = next((p._p for p in doc.paragraphs if p.text.strip().casefold()==labels.get("References","References").casefold()),None)
-            legend_p = next((p._p for p in doc.paragraphs if p.text.strip().casefold()==labels.get("Figure legends","Figure legends").casefold()),None)
+            refs_p = section_heading(doc, labels.get("References","References"))
+            legend_p = section_heading(doc, labels.get("Figure legends","Figure legends"))
             references=body.index(refs_p) if refs_p is not None else None
             legends=body.index(legend_p) if legend_p is not None else None
             if settings["tables"] == "after_references":
@@ -387,10 +553,21 @@ def docx_problems(path, project, role):
                 end=legends if settings["figure_legends"]=="end" else len(body)
                 if tables and (references is None or end is None or any(not references<i<end for i in tables)):
                     problems.append("main tables must follow References and precede final Figure legends")
-                expected_ids={str(e.get("id")) for e in main_plan(project).get("main_tables",[])}
-                actual_ids={t._tbl.tblPr.find(qn("w:tblCaption")).get(qn("w:val")).removeprefix("medpaper-threeline:")
-                            for t in doc.tables if t._tbl.tblPr.find(qn("w:tblCaption")) is not None}
-                if expected_ids != actual_ids: problems.append("main table inventory differs from the current journal artifact plan")
+            expected_ids = [str(e.get("id")) for e in main_plan(project).get("main_tables", [])]
+            actual_ids = []
+            for table in doc.tables:
+                label = table._tbl.tblPr.find(qn("w:tblCaption"))
+                if label is None or not label.get(qn("w:val"), "").startswith("medpaper-threeline:"):
+                    continue
+                table_id = label.get(qn("w:val")).removeprefix("medpaper-threeline:")
+                actual_ids.append(table_id)
+                if settings["tables"] == "after_references":
+                    caption = next((node for node in table._tbl.itersiblings(preceding=True)
+                                    if node.tag in {qn("w:p"), qn("w:tbl")}), None)
+                    if caption is None or caption.tag != qn("w:p") or not starts_new_page(caption):
+                        problems.append(f"{table_id}: each main table and its caption must start on a fresh page")
+            if sorted(expected_ids) != sorted(actual_ids):
+                problems.append("main table inventory differs from the current journal artifact plan")
     return problems
 
 
@@ -414,6 +591,8 @@ def manifest_problems(project, manifest):
     problems=[]
     manuscripts=[i for i in items if i.get("role")=="manuscript"]
     if manuscripts:
+        from .figureuploads import check_destinations
+        problems.extend(check_destinations(project, items, manuscripts[0]))
         titlepages=[i for i in items if i.get("role")=="title_page"]
         if len(titlepages)!=(1 if settings["separate_title_page"] else 0): problems.append("title-page upload count differs from current blinding/explicit guide requirement")
         if len(manuscripts)==1 and len(titlepages)==1:

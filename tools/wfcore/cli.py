@@ -450,7 +450,11 @@ def cmd_advance(args) -> int:
         round_id = revision.resume_package(proj, pipe, st)
         print(f"S19 approval verified; resumed {round_id} at S24 without resetting S20-S23. Read rework.py status.")
         return 0
-    nxt = pipe.next_of(stage.id)
+    # A study already writing Introduction at upgrade finishes that work first.
+    # In the new order deep reading precedes it; do not silently skip an unfinished
+    # reading stage or rewind/delete the existing Introduction to impose the order.
+    nxt = (pipe.stage("S15_deepread") if stage.id == "S14_introduction" and not st.is_done("S15_deepread")
+           else pipe.next_of(stage.id))
     while nxt is not None and st.is_done(nxt.id):
         nxt = pipe.next_of(nxt.id)  # reordered upgrades do not replay completed outputs
     st.complete(stage.id, nxt.id if nxt else None)

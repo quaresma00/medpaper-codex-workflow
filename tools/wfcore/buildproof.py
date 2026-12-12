@@ -97,6 +97,9 @@ def record(project: Path, output: Path, sources: list[Path], *, entrypoints=None
     direct = [p.resolve().relative_to(project).as_posix() for p in entrypoints or []]
     row = {"sha256": _sha256(output), "content_sha256": content_digest(output), "sources": inputs,
            "entrypoints": direct, "tool": tool, "parameters": parameters or {}}
+    if output.suffix.lower() == ".docx" and any(row["parameters"].get(k) for k in ("csl","reference_doc")):
+        from .authorrevision import inspect_docx
+        row["asset_structure_sha256"] = inspect_docx(output)["semantic_sha256"]
     if rel.startswith("08_submission/"):
         from .journalcontext import enabled, build_identity, projection, TARGET
         if enabled(project):

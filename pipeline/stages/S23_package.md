@@ -1,18 +1,18 @@
 # S23 - Build and verify only actual journal uploads
 
-Use `reference/journal-adaptation.md`: verify the sealed current guide, selected CSL/template
-and actual upload list. Inspect manual guide clauses in the final rendered QA and measure
-uploads once. A successful build alone does not prove compliance.
+Use `reference/journal-adaptation.md` to verify the sealed guide and selected CSL/template.
+Resolve medical prose, display meaning and citations. Freeze content, author/blinding facts,
+official rules and exact uploads before building once from the actual entrypoint. Keep one
+dependency path and rebuild only affected outputs. Measure uploads once and inspect manual
+guide clauses on the final rendered pages.
 
-Freeze content, author/blinding facts, official rules and the exact upload list before
-expensive builds. Keep one source/dependency path; compose from the real build entrypoint.
-Resolve routine medical prose, table/figure meaning and reference coverage before building.
-Apply the current `submission_layout` policy: nonblinded author front matter from author_info;
-separate title page only if required/blinded; images separate by default; tables after
-References, each on a new page, then final legends. Only explicitly required guide clauses
-override those positions, with image and caption placement handled separately. Name actual
-supplements `Supplemental_File_<n>_<description>.<ext>` unless the guide mandates otherwise.
-Build the necessary DOCX/supplements/figures once, then correct only affected dependants.
+Follow `submission_layout`. Use author_info for nonblinded front matter. Upload a separate
+title page only if required or blinded. Default to separate images, one table per page after
+References, then legends. Only explicit guide requirements override placement or supplement
+names (`Supplemental_File_<n>_<description>.<ext>`). Handle images and captions separately.
+For a combined supplement use the Word builder with `--kind supplementary_figures`. When it
+carries S legends, select main legends for the article. Verify each image against its legend.
+Keep required individual images or PDF. See S23 details for split delivery.
 
 Use managed R rendering then matching figure QC sequentially. Pending jobs/IO locks remain
 incomplete. Keep process logs in .wf/processes or .wf/logs, outside disposable scratch.
@@ -24,9 +24,8 @@ manual soft breaks/hyperlinks, three-line tables, concise legends and separate s
 tables. Sourced journal line_numbers is audited in actual main-manuscript XML.
 
 Only manifest-listed uploads enter the bundle/release. No directory-wide ZIP, previews,
-Office lock files or internal evidence. Do not draft AI-use disclosure text. S24 is actual
-author package review; this build creates no approval. Never recapture a failed baseline
-or fabricate successful independent/visual checks. Follow scoped revision rules for changes.
+Office locks or internal evidence. S24 requires author review. Never recapture a failed
+baseline or fabricate independent/visual checks. Use scoped revisions for changes.
 
 Run `journal.py deliver` for the journal/date-named editable author working copy
 and the managed editing-source path. Recheck accessible current portal constraints; required

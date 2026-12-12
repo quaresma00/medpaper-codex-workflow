@@ -1,4 +1,4 @@
-# S15 - Deep-read the papers that carry the Discussion
+# S15 - Read argument-bearing full texts before Introduction and Discussion
 
 Registration also checks the acquired article's own identity. Do not accept a DOI found
 in a bibliography as proof. For PDF/title-only cases, inspect the actual first page and
@@ -7,12 +7,15 @@ get explicit reader confirmation; `fulltext.py confirm --citekey KEY --confirmed
 not an automatic AI verdict. Wrong identities block; never invent user confirmation.
 
 ## Purpose
-Read the sources needed for real method/result comparisons and competing explanations.
+After S13, read the sources needed for the Introduction's clinical premise and evidence gap,
+then for real method/result comparisons and competing explanations in Discussion.
 Reuse the S07 full texts already read; obtain further sources only for unresolved arguments.
 There is no fixed deep-read quantity; substantive coverage, source identity and notes matter.
 
 ## Procedure
-1. Select the papers that the Discussion genuinely depends on. Typically:
+1. Select papers that those arguments genuinely depend on. Record `sections` as
+   `["introduction"]`, `["discussion"]` or both in the existing index, according to actual
+   use. An older selection with no field retains its Discussion role. Typically include:
    - the closest prior study on the same question (whatever the direction of its result),
    - the study that most disagrees with your finding,
    - the methodological reference your approach stands on,
@@ -60,11 +63,13 @@ There is no fixed deep-read quantity; substantive coverage, source identity and 
    no real read happened.
 5. Index them in `project/06_refs/deepread/deepread_index.json`:
 ```json
-{"selected": [{"citekey": "", "pmid": "", "reason": "why this paper carries part of the Discussion",
+{"selected": [{"citekey": "", "pmid": "", "reason": "which actual argument this paper supports",
+  "sections": ["introduction", "discussion"],
   "access": "oa|authorized|external", "fulltext": "06_refs/fulltext/<file>.pdf",
   "notes": "06_refs/deepread/<citekey>.md"}]}
 ```
-6. Update `03_analysis/notes.md` -> `Discussion points` with what the deep reads changed.
+6. Update the relevant `Introduction points` / `Discussion points` in `03_analysis/notes.md`
+   with what the deep reads changed.
    If a deep read overturned an assumption, that is the most valuable output of this stage.
 
 ## Outputs
@@ -75,8 +80,9 @@ There is no fixed deep-read quantity; substantive coverage, source identity and 
 - Every selected citekey must already be in `library.json`.
 - Every selected file must have a matching retrieval-manifest record and unchanged hash.
 - Every selection needs a recorded reason. "Highly cited" is not a reason.
-- If a paper turns out not to matter, remove it from the index and record why - the gate at
-  S16 requires every indexed paper to be cited in the Discussion.
+- Engage selected sources in the sections they actually support; do not repeat a background
+  citation in Discussion solely because it was read for Introduction. Change a role only when
+  the argument changes, with its actual reason; do not drop necessary contrary evidence.
 
 ## Close
 ```

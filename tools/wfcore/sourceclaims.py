@@ -5,6 +5,19 @@ from .packagefreeze import _safe_path, _sha256
 from .readiness import load
 
 
+def _external_attribution(sentence):
+    """Explicit prior-study language needs source proof even with a later citation.
+
+    This is a conservative pending-source signal, not semantic approval. A nearby
+    literature citation alone does not turn our own clearly separate finding into
+    an external one; explicit attribution inside the numeric sentence does.
+    """
+    return bool(re.search(
+        r"\b(?:previous|prior|earlier|another|other|published|external|independent)\s+"
+        r"(?:[A-Za-z-]+\s+){0,2}(?:stud(?:y|ies)|cohorts?|trials?|reports?|analys(?:is|es)|estimates?)\b",
+        sentence, re.I) or re.search(r"\b[A-Z][A-Za-z'’\-]+\s+et\s+al\.", sentence))
+
+
 def mask(project, rel, text):
     from .benchmark import text_of
     from .checks.refs import citekeys
@@ -39,12 +52,22 @@ def mask(project, rel, text):
                 source_numbers={m[1].replace("−","-") for m in NUM_RE.finditer(_scrub(excerpt))}
                 claim_numbers={m[1].replace("−","-") for m in NUM_RE.finditer(_scrub(passage))}
                 if not claim_numbers or not claim_numbers.issubset(source_numbers): raise ValueError("cited numbers absent from located original excerpt; no free numeric whitelist")
-                result=result.replace(passage," ")
+                # Keep source line numbers stable after removing a verified comparison.
+                result=result.replace(passage,re.sub(r"[^\n]"," ",passage))
             except (OSError,ValueError,KeyError) as exc: problems.append(f"{key}: {exc}")
     # Numeric comparisons attributed to others cannot pass because their numbers happen
     # to occur in our own analysis. Author/year-only prose is not a numeric comparison.
     if rel.endswith(("discussion.md","introduction.md","full_manuscript.md")):
-        for paragraph in re.split(r"\n\s*\n",result):
-            if citekeys(paragraph) and NUM_RE.search(_scrub(paragraph)):
-                problems.append("Numeric cited comparison needs its exact source_claims binding: "+paragraph[:100])
+        from .manuscript_scope import chapter_names, chapters, prose_sentences
+        scan = result
+        if rel.endswith("full_manuscript.md"):
+            accepted = chapter_names({"Introduction", "Background", "Discussion"}, project, rel)
+            sections = chapters(result)
+            # Malformed unsectioned prose is still checked rather than silently discarded.
+            if sections:
+                scan = "\n\n".join(result[content:end] for title, _, content, end in sections
+                                   if title in accepted)
+        for sentence in prose_sentences(scan):
+            if (citekeys(sentence) or _external_attribution(sentence)) and NUM_RE.search(_scrub(sentence)):
+                problems.append("Numeric cited comparison needs its exact source_claims binding: "+sentence[:100])
     return result,problems

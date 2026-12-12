@@ -15,7 +15,8 @@ are separate from release regression tests; do not rerun the development suite p
 Complete active work and run `wf advance --note "..."` (it runs the gates). Use `wf check`
 for diagnosis before fixes, not as a mandatory duplicate immediately before advance. Gates are not turn
 boundaries; continue unblocked work. S10 tables -> S11 figures -> S09 Results -> S12 crosscheck
-is the execution order despite stable IDs. Use `card <stage> --details` only when needed.
+is the execution order despite stable IDs. After S13, read argument-bearing full texts at S15
+before S14 Introduction and S16 Discussion; reuse earlier source reading. Use `card <stage> --details` only when needed.
 
 | Current task | Read when that operation is needed |
 |---|---|

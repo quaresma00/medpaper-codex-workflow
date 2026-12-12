@@ -6,6 +6,7 @@ this stage only.
 
 ## Inputs
 - `06_refs/library.json` (read real abstracts; for no-abstract sources read their verified registered full text)
+- `06_refs/deepread/deepread_index.json` and the real S15 notes/full texts assigned to Introduction; reuse S07 comparators
 - `03_analysis/notes.md` -> `Introduction points`
 - `01_protocol/feasibility.md` -> the gap argument, already reasoned once
 - `01_protocol/protocol_final.md` -> the objective, stated exactly
@@ -37,6 +38,8 @@ gap-to-objective argument before writing, then read it without the literature no
 - ONE section file this stage. No Discussion, no Abstract.
 - Every citation verified. Read the source to the depth needed to support the actual claim;
   an abstract alone is not enough for nuanced method/result comparisons.
+- Existing-study numbers need their exact original passage and source-claim binding before this
+  section closes. A later bibliography check does not establish support for the assertion.
 - No results in the Introduction. No hypothesis stated as if already confirmed.
 - Prefer a concrete clinical problem to stock openers. Wording flags prompt judgement,
   not automatic replacement of legitimate medical terminology.

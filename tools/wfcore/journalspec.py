@@ -90,14 +90,33 @@ def admin_scrub(text: str, project: Path, rel: str) -> str:
             for name, item in value.items(): collect(item, key + "." + name)
         elif isinstance(value, list):
             for item in value: collect(item, key)
-        elif isinstance(value, str) and re.search(r"ethic|irb|approval|grant|registration", key, re.I) and re.search(r"\d", value): identifiers.append(value)
+        elif isinstance(value, str) and re.search(r"ethic|irb|approval|grant|funding|registration", key, re.I) and re.search(r"\d", value):
+            # Only the actual supplied wording or a distinct registry/grant identifier.
+            # A sample size, year or confidence interval is never a reusable exemption.
+            if re.search(r"[A-Za-z]", value): identifiers.append(value.strip())
+            identifiers.extend(re.findall(r"(?<![\w/-])[A-Za-z]{2,}[-/]?\d[\w/-]{3,}(?![\w/-])", value))
     collect(json.loads(path.read_text(encoding="utf-8")))
     def clean(block):
-        for identifier in sorted(identifiers, key=len, reverse=True): block = block.replace(identifier, " ")
+        for identifier in sorted(set(identifiers), key=len, reverse=True):
+            block = re.sub(r"(?<!\w)" + re.escape(identifier) + r"(?!\w)",
+                           lambda m: re.sub(r"[^\n]", " ", m[0]), block)
         return block
     if Path(rel).name in {"title_page.md", "statements.md"}: return clean(text)
-    return re.sub(r"(?ms)^#{1,3}\s+(?:Declarations(?: and Statements)?|Ethics(?: approval| statement)?)\s*\n.*?(?=^#{1,3}\s|\Z)",
-                  lambda match: clean(match.group()), text)
+    if not identifiers: return text
+    from .manuscript_scope import chapters, chapter_names
+    names = chapter_names(["Declarations and Statements", "Declarations", "Statements and Declarations",
+                           "Funding", "Ethics", "Ethical approval", "Ethics approval", "Ethics statement"], project, rel)
+    methods = chapter_names(["Methods", "Materials and methods", "Patients and methods"], project, rel)
+    def clean_ethics(block):
+        return re.sub(r"(?ims)^#{2,3}[ \t]+(?:Ethics(?: approval| statement)?|Ethical approval)[ \t]*\n.*?(?=^#{1,3}[ \t]|\Z)",
+                      lambda match: clean(match.group()), block)
+    parts, last = [], 0
+    for title, _, start, end in chapters(text):
+        if title in names or title in methods:
+            parts.extend([text[last:start], (clean if title in names else clean_ethics)(text[start:end])])
+            last = end
+    parts.append(text[last:])
+    return clean_ethics(text) if not last and Path(rel).name == "methods.md" else "".join(parts)
 
 
 def identities(project: Path) -> list[str]:
@@ -112,7 +131,7 @@ def identities(project: Path) -> list[str]:
                 if author.get(key):
                     result.extend([str(author[key]),re.sub(r"^https?://orcid\.org/","",str(author[key]))])
     corresponding = value.get("corresponding", {})
-    if isinstance(corresponding, dict): result += [str(corresponding[key]) for key in ("name", "email", "phone", "telephone", "address") if corresponding.get(key)]
+    if isinstance(corresponding, dict): result += [str(corresponding[key]) for key in ("name", "full_name", "email", "phone", "telephone", "tel", "address") if corresponding.get(key)]
     affiliations=value.get("affiliations", [])
     rows=affiliations.values() if isinstance(affiliations,dict) else affiliations if isinstance(affiliations,list) else []
     for row in rows:
@@ -128,10 +147,19 @@ def blind_problems(path: Path, project: Path, role: str) -> list[str]:
     if not load(project).get("blinded_main_manuscript") or role in {"title_page", "cover_letter", "coi_forms", "statements"}: return []
     import zipfile
     from xml.etree import ElementTree as ET
+    parts = []
     with zipfile.ZipFile(path) as archive:
-        text = "\n".join(" ".join(ET.fromstring(archive.read(name)).itertext()) for name in archive.namelist()
-                         if name.endswith(".xml") and (name.startswith("docProps/") or re.fullmatch(r"word/(document|header\d+|footer\d+|comments|footnotes|endnotes)\.xml", name)))
-    return [f"{path.name}: review-facing author identity remains ({identity})" for identity in identities(project) if identity.casefold() in text.casefold()]
+        for name in archive.namelist():
+            if name.startswith("docProps/") and name.endswith(".xml"):
+                parts.extend(ET.fromstring(archive.read(name)).itertext())
+            elif re.fullmatch(r"word/(document|header\d+|footer\d+|comments|footnotes|endnotes)\.xml", name):
+                root = ET.fromstring(archive.read(name))
+                # Styling may split a name, e-mail or ORCID at any character boundary.
+                parts.extend("".join(p.itertext()) for p in root.iter("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p"))
+                parts.extend(v for node in root.iter() for k,v in node.attrib.items() if k.rsplit("}",1)[-1] == "author")
+    text = "\n".join(" ".join(part.casefold().split()) for part in parts)
+    return [f"{path.name}: review-facing author identity remains ({identity})" for identity in identities(project)
+            if " ".join(identity.casefold().split()) in text]
 
 
 def apply_docx(doc, target: dict, role: str) -> None:

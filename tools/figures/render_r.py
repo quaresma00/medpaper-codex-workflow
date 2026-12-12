@@ -97,11 +97,20 @@ def _render(project, figure_id, timeout=180):
         else:
             env.pop("RENV_PROJECT", None)
         if os.name == "nt":
-            env.update({"LC_ALL": "C", "LANG": "C"})
-        expression = ("local({ a <- Sys.getenv('MEDPAPER_RENV_ACTIVATE'); "
-                      "if(nzchar(a)) source(a, local=.GlobalEnv); "
-                      "options(warn=2, device=function(file=NULL, ...) grDevices::pdf(file=file, ...)); "
-                      "sys.source(Sys.getenv('MEDPAPER_FIGURE_SCRIPT'), envir=.GlobalEnv) })")
+            # English diagnostics must not force medical labels/paths into an
+            # ASCII locale. R 4.2+ on Windows supports native UTF-8.
+            env["LANGUAGE"] = "en"
+            for key in ("LC_ALL", "LC_CTYPE", "LANG"):
+                if env.get(key, "").strip().upper() in {"C", "POSIX", "C.UTF-8", "C.UTF8"}:
+                    # run_logged merges the parent environment; an empty child
+                    # override prevents it from restoring this incompatible locale.
+                    env[key] = ""
+        expression = ("local({ if (.Platform$OS.type == 'windows') "
+                      "try(suppressWarnings(Sys.setlocale('LC_CTYPE', '.UTF-8')), silent=TRUE); "
+                      "a <- Sys.getenv('MEDPAPER_RENV_ACTIVATE'); "
+                      "if(nzchar(a)) source(a, local=.GlobalEnv, encoding='UTF-8'); "
+                      "options(warn=2, device=function(...) ragg::agg_capture(...)); "
+                      "eval(parse(file=Sys.getenv('MEDPAPER_FIGURE_SCRIPT'), encoding='UTF-8'), envir=.GlobalEnv) })")
         from wfcore.execution import run_logged
         process = run_logged([rscript,"--vanilla","--encoding=UTF-8","-e",expression],
                              project=project,cwd=ROOT,env=env,timeout=timeout)

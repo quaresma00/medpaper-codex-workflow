@@ -19,7 +19,8 @@ LIFECYCLE_CHECKS = {
     "bundle_matches_freeze", "submission_audit_matches_freeze",
 }
 REVIEW_OUTPUTS = {"07_manuscript/human_review.md", "07_manuscript/scientific_master_freeze.json",
-                  "08_submission/package_human_review.md", "08_submission/package_review_freeze.json"}
+                  "08_submission/package_human_review.md", "08_submission/package_review_freeze.json",
+                  "08_submission/independent_submission_audit.md"}
 
 
 def discussion_wording_item(item: dict) -> bool:
@@ -41,10 +42,15 @@ _SNAPSHOT_EXCLUDED = {"temp", "08_submission/releases", "07_manuscript/review_pa
 _TRACKED_WORKFLOW_WRITING = {".wf/discussion_materials.md", ".wf/discussion_outline.md"}
 
 
+def _office_lock(rel):
+    return (rel.startswith(("04_tables/", "08_submission/")) and rel.rsplit("/", 1)[-1].startswith("~$")
+            and rel.lower().endswith((".docx", ".xlsx", ".pptx")))
+
+
 def project_baseline(record):
     """Legacy snapshots may contain editable handoff copies tracked by delivery-status."""
     return {rel: identity for rel, identity in record.get("baseline", {}).items()
-            if not rel.startswith(_AUTHOR_DELIVERY + "/")}
+            if not rel.startswith(_AUTHOR_DELIVERY + "/") and not _office_lock(rel)}
 
 
 def _snapshot_excluded(rel, name):
@@ -97,7 +103,8 @@ def snapshot(project: Path, *, progress=None, skipped_links=None) -> dict[str, s
     Acquisition/reference integrity gates still independently validate their real receipts.
     """
     result = {}
-    for path, rel, metadata in _regular_files(project, skip=_snapshot_excluded, skipped_links=skipped_links):
+    for path, rel, metadata in _regular_files(project, skip=_snapshot_excluded, skipped_links=skipped_links,
+                                              include_file=lambda rel: not _office_lock(rel)):
         if progress is not None:
             progress(rel.split("/", 1)[0] if "/" in rel else "project root", len(result))
         result[rel] = _file_identity(path, rel, metadata)
@@ -171,6 +178,9 @@ def input_signature(project: Path, revision: dict, files: dict | None = None, *,
                "config": state.config(), "scope": revision.get("allowed_files", []),
                "checks": revision.get("checks", []), "stages": revision.get("validation_stages", []),"observed_build_inputs":observed,
                "join_external_inputs": join_external_inputs}
+    if revision.get("journal_archive_controls"):
+        from .journalrevision import archive_control_hashes
+        payload["journal_archive_controls"] = archive_control_hashes(project, revision)
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
@@ -202,8 +212,11 @@ def scope_problems(project: Path, revision: dict, files: dict | None = None, *, 
     before, now = project_baseline(revision), snapshot(project) if files is None else files
     allowed = set(revision.get("allowed_files", []))
     changed = {rel for rel in set(before) | set(now) if before.get(rel) != now.get(rel)}
-    archived = revision.get("journal_archive_files", {})
+    archived = {rel: digest for rel, digest in revision.get("journal_archive_files", {}).items() if not _office_lock(rel)}
     archived_origins = {"08_submission/" + rel.split("/", 3)[-1] for rel in archived}
+    from .journalrevision import archive_control_hashes
+    archived_controls = revision.get("journal_archive_controls", {})
+    archived_origins.update(".wf/" + rel.split("/", 3)[-1] for rel in archived_controls)
     # Only renewable source receipts/cache and backstage QC can be control maintenance.
     # Manuscripts, results, scripts, figures and tables are never exempt.
     def maintenance(rel):
@@ -211,15 +224,14 @@ def scope_problems(project: Path, revision: dict, files: dict | None = None, *, 
             return True
         if rel in archived_origins and rel in before and rel not in now:
             return True  # Restoration/drift of the archived copy is checked separately below.
-        # A new journal may preserve the old integration/bundle, but only as byte-identical
-        # new archive files. Existing archived attempts are never mutable control records.
-        if (any(i["kind"] in {"journal", "journal-switch"} for i in revision["items"]) and rel not in before
-                and rel.startswith("08_submission/journal_archives/")):
-            tail = rel.split("/", 3)[-1]
-            return before.get("08_submission/" + tail) == now.get(rel)
         return False
-    problems = [f"unplanned change: {rel}" for rel in sorted(changed - allowed - archived.keys()) if not maintenance(rel)]
+    # Only journal.py begin can register a move. An extra copy in an older archive
+    # must not be accepted merely because its bytes also match an active file.
+    problems = [f"unplanned change: {rel}" for rel in sorted(changed - archived.keys())
+                if rel.startswith("08_submission/journal_archives/") or (rel not in allowed and not maintenance(rel))]
     problems.extend(f"journal archive missing or changed: {rel}" for rel, expected in sorted(archived.items()) if now.get(rel) != expected)
+    problems.extend(f"journal archive missing or changed: {rel}" for rel, actual in archive_control_hashes(project, revision).items()
+                    if actual != archived_controls[rel])
     if check_journal_items:
         from .journalrevision import obsolete_items
         obsolete = obsolete_items(project, revision)
@@ -244,6 +256,8 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
     sources = sorted({rel.replace("\\", "/") for item in revision["items"] for rel in item["affected_sources"]})
     for rel in sources:
         _safe_path(project, rel)
+        if rel.startswith("08_submission/journal_archives/"):
+            raise ValueError("journal archives are immutable; edit the current submission source")
     narrative_notes = ("03_analysis/notes.md" in sources and all(discussion_wording_item(item)
                        for item in revision["items"] if "03_analysis/notes.md" in item["affected_sources"]))
     if narrative_notes and "discussion_notes_guard" not in revision:
@@ -395,7 +409,7 @@ def add_dependency(project: Path, pipeline, path: Path, revision: dict, source: 
     source, _ = _safe_path(project, source); output, _ = _safe_path(project, output)
     if source not in revision["allowed_files"]:
         raise ValueError("dependency must originate in the existing affected closure")
-    if output.startswith((".wf/", "temp/", "02_data/raw/", "08_submission/releases/")):
+    if output.startswith((".wf/", "temp/", "02_data/raw/", "08_submission/releases/", "08_submission/journal_archives/")):
         raise ValueError("dependency cannot authorize raw, control or frozen-release writes")
     if not any(i["change_type"]=="scientific" for i in revision["items"]) and (
             output.startswith(("02_data/","03_analysis/")) or output in {
@@ -505,6 +519,20 @@ def validate(project: Path, pipeline, state, revision: dict, *, check_identities
     return results, input_signature(project, revision, after), after
 
 
+def validated_deletions(revision: dict) -> list[str]:
+    """Read checked removals, including older receipts that recorded only survivors."""
+    proof = revision.get("validation", {})
+    if not proof.get("ok") or not isinstance(proof.get("artifact_hashes"), dict):
+        return []
+    allowed = set(revision.get("allowed_files", []))
+    baseline = project_baseline(revision)
+    missing = {rel for rel in baseline if rel in allowed and rel not in proof["artifact_hashes"] and not renewable(rel)}
+    deleted = proof.get("deleted_files", sorted(missing))
+    if not isinstance(deleted, list) or any(not isinstance(rel, str) or rel not in missing for rel in deleted):
+        raise ValueError("deleted-file validation must name absent, allowed baseline files")
+    return sorted(set(deleted))
+
+
 def check_round(project: Path, pipeline, state, path: Path, revision: dict) -> int:
     if revision.get("status") != "active":
         raise ValueError("seal the feedback batch before checking")
@@ -538,6 +566,8 @@ def check_round(project: Path, pipeline, state, path: Path, revision: dict) -> i
                               "checked_at": datetime.now(timezone.utc).isoformat(),
                               "artifact_hashes": {rel: (h if not h.startswith("stat:") else _sha256(project / rel))
                                                   for rel, h in files.items() if rel in revision["allowed_files"] and not renewable(rel)},
+                              "deleted_files": sorted(rel for rel in project_baseline(revision)
+                                                      if rel in revision["allowed_files"] and rel not in files and not renewable(rel)),
                               "artifact_content": {rel: content_sha256(project / rel) for rel in files
                                                    if rel in revision["allowed_files"] and not renewable(rel)
                                                    and (Path(rel).suffix.lower() in {".docx", ".xlsx"}

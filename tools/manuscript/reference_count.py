@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 
 from wfcore.checks.refs import (  # noqa: E402
-    actual_reference_count,
+    journal_reference_count,
     declared_reference_counts,
     synchronize_reference_count,
 )
@@ -35,7 +35,7 @@ def load(project: Path) -> tuple[Path, Path, str, str, int]:
             raise FileNotFoundError(path)
     manuscript_text = manuscript.read_text(encoding="utf-8", errors="replace")
     title_text = title_page.read_text(encoding="utf-8", errors="replace")
-    return manuscript, title_page, manuscript_text, title_text, actual_reference_count(manuscript_text)
+    return manuscript, title_page, manuscript_text, title_text, journal_reference_count(project, manuscript_text)
 
 
 def main() -> int:
@@ -54,14 +54,14 @@ def main() -> int:
         if not manuscript.is_file():
             print("reference count: manuscript not assembled yet; actual count unavailable")
             return 0
-        actual=actual_reference_count(manuscript.read_text(encoding="utf-8"))
+        actual=journal_reference_count(project, manuscript.read_text(encoding="utf-8"))
         values=declared_reference_counts(title_page.read_text(encoding="utf-8")) if title_page.is_file() else []
         print(f"actual distinct citations: {actual}; source: {manuscript.relative_to(project).as_posix()}")
         print("title-page field: "+("not created" if not title_page.is_file() else "absent" if not values else str(values[0]) if len(values)==1 else "duplicate"))
         return 0 if len(values)<=1 else 2
     try:
         _, title_page, _, title_text, actual = load(project)
-    except (FileNotFoundError, OSError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"reference count: missing or unreadable input: {exc}", file=sys.stderr)
         return 2
 

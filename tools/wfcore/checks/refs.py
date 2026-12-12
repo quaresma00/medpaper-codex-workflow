@@ -75,6 +75,23 @@ def actual_reference_count(text: str) -> int:
     return len(set(citekeys(text)))
 
 
+def journal_reference_count(project, text):
+    """Count what will enter the article bibliography, keeping all-source verification separate."""
+    if not re.search(r"(?mi)^#{2,6}[ \t]+(?:Figure|Fig\.)[ \t]+S\d+\b", text):
+        return actual_reference_count(text)
+    from ..figureuploads import select_markdown
+    from ..packagefreeze import MANIFEST_REL
+    path = project / MANIFEST_REL
+    manifest = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    main = [i for i in manifest.get("items", []) if i.get("role") == "manuscript" and i.get("upload", True) is not False]
+    if len(main) > 1:
+        raise ValueError("Select one actual manuscript upload before counting its references")
+    config = project / "08_submission/docx_style.json"
+    style = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
+    scope = (main[0] if main else {}).get("legend_scope", style.get("figure_legend_scope", "all"))
+    return actual_reference_count(select_markdown(text, "main") if scope == "main" else text)
+
+
 def declared_reference_counts(text: str) -> list[int]:
     """Return explicit reference-count fields, without treating a References heading as one."""
     return [int(value) for value in TITLE_REFERENCE_COUNT_RE.findall(text)]
@@ -116,7 +133,11 @@ def title_page_reference_count(ctx: Ctx) -> Result:
     if not ctx.p(title_rel).is_file():
         return Result(False, "title_page_reference_count", f"{title_rel} missing")
 
-    actual = actual_reference_count(ctx.read(manuscript_rel))
+    try:
+        actual = (journal_reference_count(ctx.project, ctx.read(manuscript_rel)) if manuscript_rel.startswith("08_submission/")
+                  else actual_reference_count(ctx.read(manuscript_rel)))
+    except (OSError, ValueError) as exc:
+        return Result(False, "title_page_reference_count", str(exc))
     problems: list[str] = []
     declared_any = False
     source_values = declared_reference_counts(ctx.read(title_rel))
@@ -137,7 +158,7 @@ def title_page_reference_count(ctx: Ctx) -> Result:
             problems.append(f"08_submission/bundle/manifest.json cannot be read: {exc}")
             manifest = {}
         for item in manifest.get("items", []):
-            if str(item.get("role", "")).casefold() != "title_page":
+            if item.get("upload", True) is False or str(item.get("role", "")).casefold() != "title_page":
                 continue
             rel = str(item.get("file", "")).strip()
             path = ctx.p(rel) if rel else None
@@ -471,6 +492,16 @@ def pubmed_cache_fresh(ctx: Ctx) -> Result:
     )
 
 
+def _deepread_sections(item):
+    """Older selections served Discussion; new selections declare their real uses."""
+    sections = item.get("sections", ["discussion"])
+    if (not isinstance(sections, list) or not sections
+            or any(section not in {"introduction", "discussion"} for section in sections)
+            or len(sections) != len(set(sections))):
+        raise ValueError("deep-read sections must name introduction and/or discussion")
+    return sections
+
+
 @check("deepread_complete")
 def deepread_complete(ctx: Ctx) -> Result:
     rel = "06_refs/deepread/deepread_index.json"
@@ -506,6 +537,10 @@ def deepread_complete(ctx: Ctx) -> Result:
 
     for item in sel:
         ck = item.get("citekey", "?")
+        try:
+            _deepread_sections(item)
+        except ValueError as exc:
+            problems.append(f"{ck}: {exc}")
         if lib_keys and ck not in lib_keys:
             problems.append(f"{ck} is not in library.json")
         if not item.get("reason"):
@@ -560,18 +595,25 @@ def deepread_cited(ctx: Ctx) -> Result:
     rel = ctx.spec["path"]
     idx_rel = "06_refs/deepread/deepread_index.json"
     if not ctx.p(rel).exists() or not ctx.p(idx_rel).exists():
-        return Result(False, "deepread_cited", "discussion or deepread index missing")
-    sel = [i.get("citekey") for i in ctx.read_json(idx_rel).get("selected", []) if i.get("citekey")]
+        return Result(False, "deepread_cited", "target section or deepread index missing")
+    section = ctx.spec.get("section", "discussion")
+    if section not in {"introduction", "discussion"}:
+        return Result(False, "deepread_cited", "unknown deep-read target section")
+    try:
+        sel = [i.get("citekey") for i in ctx.read_json(idx_rel).get("selected", [])
+               if i.get("citekey") and section in _deepread_sections(i)]
+    except ValueError as exc:
+        return Result(False, "deepread_cited", str(exc))
     used = set(citekeys(ctx.read(rel)))
     absent = [k for k in sel if k not in used]
     if absent:
         return Result(
             False,
             "deepread_cited",
-            "deep-read paper(s) never cited in the Discussion: " + ", ".join(absent),
-            ["If a paper turned out irrelevant, drop it from deepread_index.json and record why."],
+            f"deep-read paper(s) assigned to {section} but never cited there: " + ", ".join(absent),
+            ["Engage the actual evidence or record a changed argument role; do not add irrelevant citations to pass."],
         )
-    return Result(True, "deepread_cited", f"all {len(sel)} deep-read paper(s) engaged in the Discussion")
+    return Result(True, "deepread_cited", f"all {len(sel)} deep-read paper(s) assigned to {section} engaged there")
 
 
 @check("guidelines_sourced")

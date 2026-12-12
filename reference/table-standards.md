@@ -24,6 +24,11 @@ exists beneath the bottom rule.
 Keep the scientific workbook's three-line structure; any explicitly required different
 journal presentation belongs in the derived submission layer, with its actual requirements.
 
+The Word exporter retains the source workbook's clinical grouping emphasis, category indent,
+alignment and column-width preferences. Journal-specific fonts, black text, sizes, rules and
+explicit page orientation still come from the current style. Read the final Word table to
+verify that its hierarchy and wrapped text survived conversion; file generation is not acceptance.
+
 ## Files
 
 - **Main tables**: one xlsx per table, `04_tables/main/Table1.xlsx`, sheet named `Table 1`.

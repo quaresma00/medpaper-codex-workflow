@@ -31,6 +31,23 @@ For double-blind journals keep the main manuscript anonymous and upload the sepa
 page. Both use the same selected integration title and administrative facts; never maintain
 independent author lists. The working title_page.md is not an unconditional upload requirement.
 
+Use the confirmed byline name without credentials in `name`. Optional `degrees` is text or
+an ordered list such as `["MD", "PhD"]`. The corresponding name must match an author. Retain
+the supplied address and telephone together. Never infer credentials or carry a previous
+journal's extra fields into the new attempt.
+
+If the current guide requires declarations on the title page, cite its exact required clause
+at `submission_layout.evidence.title_page_statements` before sealing the journal profile.
+Under `submission_layout.title_page_statements` select fields in guide order, for example
+`{"heading":"Declarations","fields":[{"field":"funding","label":"Funding"},{"field":"conflicts","label":"Competing interests"}]}`.
+Omit `heading` for inline labels. Use confirmed plain text in `author_info.json` and the
+same text under the corresponding heading in `integration/statements.md`. Resolve missing,
+duplicated or conflicting declarations at S21. Never retype selected fields in
+`title_page_fields`. The builder places them only on the separate page when one is required,
+otherwise on the nonblinded title page in the manuscript. Blinding alone does not authorize
+copying every declaration. Check that other required placements are covered and the anonymous
+manuscript, supplements, comments and metadata do not reveal author identities.
+
 If the chosen journal requires administrative declarations in the manuscript file, merge them
 into the integration manuscript's existing Declarations and Statements section between Discussion and References;
 otherwise package administrative facts separately. Keep the centralized Abbreviations subsection
