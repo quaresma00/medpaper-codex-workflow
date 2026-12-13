@@ -415,7 +415,7 @@ def add_dependency(project: Path, pipeline, path: Path, revision: dict, source: 
             output.startswith(("02_data/","03_analysis/")) or output in {
                 "01_protocol/protocol_v1.md","01_protocol/protocol_final.md","01_protocol/analysis_contract.json","01_protocol/study_facts.json"}):
         raise ValueError("a presentation dependency cannot authorize scientific input/result changes")
-    if revision["review_stage"] == "S24_package_human_review" and not output.startswith("08_submission/"):
+    if revision["review_stage"] in {"S24_package_human_review","S25_submission_audit"} and not output.startswith("08_submission/"):
         raise ValueError("journal dependency cannot authorize changing the scientific master")
     row = {"input":source, "output":output, "why":why.strip()}
     edges = revision.setdefault("dependency_edges", [])
@@ -584,11 +584,11 @@ def check_round(project: Path, pipeline, state, path: Path, revision: dict) -> i
     return 0 if revision["validation"]["ok"] else 2
 
 
-def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
+def refresh_evidence(project: Path, pipeline, state, revision: dict, *, observed=None):
     """On close, changed evidence reruns its actual gates, not every manuscript check."""
     from . import checks
     from .checks import Ctx
-    all_current = snapshot(project)
+    all_current = snapshot(project) if observed is None else observed
     current = {r: h for r, h in all_current.items() if renewable(r)}
     if revision.get("presentation_candidate"):
         from .evidence import reference_renewal_problems
@@ -596,7 +596,7 @@ def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
         if problems:
             raise ValueError("renewed evidence is invalid: " + "; ".join(problems[:8]))
     if current == revision.get("validation", {}).get("renewable_evidence"):
-        return
+        return None
     checks.load_all()
     # Reuse a pure check only when the exact successfully validated inputs still match.
     # A check being cacheable does not exempt it from changed reference/guideline evidence.
@@ -660,6 +660,7 @@ def refresh_evidence(project: Path, pipeline, state, revision: dict) -> None:
     checked["check_identities"] = identities
     checked["renewable_evidence"] = {r: h for r, h in after.items() if renewable(r)}
     checked["evidence_refresh_results"] = refreshed
+    return after
 
 
 def record_build(project: Path, output: Path, sources: list[Path], *, entrypoints=None, tool=None, parameters=None) -> None:

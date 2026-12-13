@@ -26,7 +26,10 @@ def _fmt_authors(rec: dict, limit: int = 3) -> str:
 
 
 def cmd_search(args) -> int:
-    res = eu.esearch(args.query, retmax=args.retmax, years=args.years, sort=args.sort)
+    res = eu.esearch(args.query, retmax=args.retmax, years=args.years, sort=args.sort, record=False)
+    recs = eu.efetch(res["ids"]) if res["ids"] else []
+    res["fetch_files"] = {r["cache_file"]: r["cache_sha256"] for r in recs}
+    eu.append_manifest(res)
     print(f"query      : {res['query']}")
     if res.get("translation"):
         print(f"translated : {res['translation']}")
@@ -36,7 +39,6 @@ def cmd_search(args) -> int:
         print("\nno hits. Broaden the query before concluding a gap exists.")
         return 0
 
-    recs = eu.efetch(res["ids"][: args.retmax])
     print()
     for i, r in enumerate(recs, 1):
         flags = f"  [{', '.join(r['flags'])}]" if r["flags"] else ""

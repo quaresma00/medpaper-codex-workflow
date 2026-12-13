@@ -141,11 +141,30 @@ class State:
                 tgt[key] = float(value)
             except ValueError:
                 tgt[key] = value
-        lines = ["# Per-project overrides of [targets] in pipeline/pipeline.toml", "[targets]"]
-        for k, v in sorted(tgt.items()):
-            lines.append(f'{k} = {json.dumps(v)}' if not isinstance(v, str) else f'{k} = "{v}"')
+        import re
+        if not re.fullmatch(r"[A-Za-z0-9_-]+",key):
+            raise ValueError("Expected a single target name")
+        original = self.config_file.read_text(encoding="utf-8") if self.config_file.exists() else ""
+        lines = original.splitlines()
+        start = next((i+1 for i,s in enumerate(lines) if re.fullmatch(r"\s*\[\s*targets\s*\]\s*(?:#.*)?",s)),None)
+        if start is None:
+            lines.append("[targets]")
+            start = len(lines)
+        end = next((i for i in range(start,len(lines)) if lines[i].lstrip().startswith("[")),len(lines))
+        at = next((i for i in range(start,end) if re.match(rf'\s*(?:{key}|"{key}"|\'{key}\')\s*=',lines[i])),end)
+        assignment = f"{key} = {json.dumps(tgt[key],ensure_ascii=False,allow_nan=False)}"
+        lines[at:at+int(at<end)] = [assignment]
+        replacement = "\n".join(lines)+"\n"
+        if tomllib.loads(replacement) != cfg:
+            raise ValueError("Cannot preserve the existing TOML settings; no file changed")
         self.config_file.parent.mkdir(parents=True, exist_ok=True)
-        self.config_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        import tempfile
+        with tempfile.TemporaryDirectory(dir=self.config_file.parent) as folder:
+            staged = Path(folder)/"config.toml"
+            staged.write_text(replacement,encoding="utf-8")
+            if (self.config_file.read_text(encoding="utf-8") if self.config_file.exists() else "") != original:
+                raise ValueError("Configuration changed concurrently; retry")
+            staged.replace(self.config_file)
 
     # ---- accessors -----------------------------------------------------
     @property

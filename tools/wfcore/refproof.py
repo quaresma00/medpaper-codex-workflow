@@ -168,35 +168,43 @@ def readable_source_errors(project: Path, entry: dict, source: dict | None = Non
     """
     if normalized_abstract((source if source is not None else entry).get("abstract")):
         return []
+    return ["no abstract: " + error for error in registered_fulltext_errors(project, entry)]
+
+
+def registered_fulltext_errors(project: Path, entry: dict, *, retrievals=None) -> list[str]:
+    """Validate exact local full text even when the library also contains an abstract."""
     from .packagefreeze import _safe_path
     from pubmed.identity import errors as identity_errors
     try:
-        manifest=_load_json(project / "06_refs/fulltext/retrieval_manifest.json")
-        retrievals=manifest.get("retrievals",[])
+        if retrievals is None:
+            manifest=_load_json(project / "06_refs/fulltext/retrieval_manifest.json")
+            retrievals=manifest.get("retrievals",[])
         if not isinstance(retrievals,list) or any(not isinstance(row,dict) for row in retrievals):
-            return ["no abstract: malformed full-text registration records"]
+            return ["malformed full-text registration records"]
         records=[row for row in retrievals if row.get("citekey")==entry.get("citekey")]
-        if len(records)!=1: return ["no abstract: exactly one registered full-text record is required"]
+        if len(records)!=1: return ["exactly one registered full-text record is required"]
         record=records[0]
         if record.get("access") not in {"oa","authorized","external"}:
-            return ["no abstract: a paywall/link/stub is not readable full-text evidence"]
+            return ["a paywall/link/stub is not readable full-text evidence"]
         if record.get("access") in {"authorized","external"} and not str(record.get("authorization_note","")).strip():
-            return ["no abstract: authorized/external full text needs its actual acquisition basis"]
+            return ["authorized/external full text needs its actual acquisition basis"]
         if str(record.get("pmid",""))!=str(entry.get("pmid","")) or str(record.get("doi","")).strip().casefold()!=str(entry.get("doi","")).strip().casefold():
-            return ["no abstract: full-text registration identity differs from library metadata"]
+            return ["full-text registration identity differs from library metadata"]
         rel,path=_safe_path(project,record.get("fulltext",""))
         if not rel.startswith("06_refs/fulltext/") or path.suffix.lower() not in {".xml",".html",".htm",".pdf"} or not path.is_file():
-            return ["no abstract: a registered local PDF/XML/HTML article is required, not notes or a URL"]
+            return ["a registered local PDF/XML/HTML article is required, not notes or a URL"]
+        if not re.fullmatch(r"[a-fA-F0-9]{64}", str(record.get("sha256", ""))):
+            return ["missing full-text SHA-256, register the exact article before reading"]
         if path.stat().st_size<1000 or str(record.get("sha256","")).casefold()!=file_sha256(path):
-            return ["no abstract: registered full text is implausibly small or its hash changed"]
+            return ["registered full text is implausibly small or its hash changed"]
         issues=identity_errors(entry,path,record)
-        if issues: return ["no abstract: "+issue for issue in issues]
+        if issues: return issues
         blob=path.read_bytes(); suffix=path.suffix.lower()
         if suffix==".xml":
             root=ET.fromstring(blob)
             bodies=[node for node in root.iter() if node.tag.split("}")[-1]=="body"]
             if not any("".join(node.itertext()).strip() for node in bodies):
-                return ["no abstract: XML contains no article body; metadata is not full text"]
+                return ["XML contains no article body; metadata is not full text"]
         elif suffix==".pdf":
             from pypdf import PdfReader
             from pypdf.errors import PyPdfError
@@ -204,9 +212,9 @@ def readable_source_errors(project: Path, entry: dict, source: dict | None = Non
                 reader=PdfReader(path)
                 has_content=any(page.get_contents() is not None or page.images for page in reader.pages)
             except (PyPdfError,RuntimeError) as exc:
-                return [f"no abstract: cannot read registered PDF ({exc})"]
+                return [f"cannot read registered PDF ({exc})"]
             if not blob.startswith(b"%PDF") or not has_content:
-                return ["no abstract: PDF has no actual pages"]
+                return ["PDF has no actual pages"]
         else:
             from html.parser import HTMLParser
             class Body(HTMLParser):
@@ -221,10 +229,10 @@ def readable_source_errors(project: Path, entry: dict, source: dict | None = Non
                 def handle_data(self,data):
                     if self.in_body and not self.hidden: self.text.append(data)
             parser=Body(); parser.feed(blob.decode("utf-8",errors="replace"))
-            if not "".join(parser.text).strip(): return ["no abstract: HTML contains no readable body"]
+            if not "".join(parser.text).strip(): return ["HTML contains no readable body"]
         return []
     except (OSError,ValueError,KeyError,TypeError,ImportError,ET.ParseError) as exc:
-        return [f"no abstract: registered readable full-text evidence is unavailable ({exc})"]
+        return [f"registered readable full-text evidence is unavailable ({exc})"]
 
 
 def compare_entry_to_source(entry: dict, source: dict) -> list[str]:

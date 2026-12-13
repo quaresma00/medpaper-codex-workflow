@@ -72,6 +72,11 @@ corrections retain approval, run scoped checks and report once; no new S19 revie
 subagent round or confirmation. Initial/real scientific review still follows below.
 Use `journal-format` for same-journal presentation, `journal-switch` for a new journal
 (legacy `journal` remains accepted). S25 may open a presentation batch in place.
+Only the sealed batch's affected submission outputs can be produced by S23 builders
+during that correction. Repeat page and upload checks for changed consumers. Keep the
+S25 checkpoint for proven presentation-only edits. Reconcile the named author copy
+with `journal.py deliver` before closure. When renewed package confirmation is needed,
+return to S24 with S25 pending. A scientific change needs renewed S19 approval.
 
 For discovered dependencies, package-level presentation migration and the final Word chain,
 read `source-aligned-validation.md`. `rework.py depend` adds a real consumer without rewriting

@@ -64,6 +64,60 @@ terminal condition is met. The sum of machine-counted page payloads must equal t
 source total. A fixed `max_pages`, silently ignored next cursor, or stopping after "enough"
 records is truncation.
 
+Give each response its own `received_count_evidence` item in retrieval order. Only real
+record payloads count here. Integer receipts are for the source total only. Use
+`{"kind":"table_rows","path":"data:clinical","sheet":"Cohort"}` for an authorized workbook.
+Set the source's `record_key` to the actual unique fields, e.g. `["person","visit"]` if
+people can have multiple visits. Page overlap must be resolved at retrieval, never by
+silently trimming duplicate observations. When a paged source uses `id` or `record_id`
+the checker also recognizes those conventional fields. Use the true composite key if needed.
+
+The checker reads actual `page` and `total_pages`, `has_more`, or `next_cursor` fields.
+For nested/renamed keys set `page_pointer`, `total_pages_pointer`, `has_more_pointer`,
+`next_pointer` and/or `cursor_pointer` inside `pagination` to their JSON pointers. Use
+`page_base: 0` for zero-based pages. For cursor paging preserve the request cursor for
+each subsequent page or its source page number. If transport metadata is separate, give
+each evidence item its own `page_receipt` path to an inventoried acquisition-time JSON
+record containing the response's `payload_sha256` and actual paging fields. Preserve the
+source responses locally and exclude credentials. Never fabricate missing page evidence.
+
+## S05 record trace
+
+Name the actual analysis table in `analysis_dataset.output`, or use the last join step's
+output. Preserve local linkage in preprocessing. In the actual summary producer populate
+`source_record_check` with a study-specific plan such as the following synthetic example.
+
+```json
+{
+  "selection_basis": "Include both outcome groups and check actual visit-level exposure coding.",
+  "plan": {
+    "derived": {"path":"02_data/derived/cohort.csv"},
+    "stratify_by": ["event"],
+    "comparisons": [
+      {"source_id":"visits","source_key":["person","visit"],"derived_key":["person","visit"],
+       "source_field":"outcome_code","variable":"event"},
+      {"source_id":"people","source_key":["id"],"derived_key":["person"],
+       "source_field":"group","variable":"exposure"}
+    ]
+  }
+}
+```
+
+Run `tools/data_manifest.py trace` locally. It reads all analysis rows and reproducibly
+selects ten without replacement, or all if fewer, using the raw inventory digest. Optional
+low-cardinality strata spread checks across clinical groups. The source key defaults to
+the source's `record_key`. If the original file has no key, retain its 1-based data row
+in a derived column and use `source_key: ["@row"]` for a single raw table. Use a JSON
+pointer for nested fields. Do not use a many-to-one aggregate as a patient row.
+
+The trace lists only field names, row locations and equality, never medical values or IDs.
+Inspect those original/derived cells locally. Fix unintended differences at their producer.
+After reviewing the actual observations, add `observed_sha256`, `reviewer`, `checked_at`
+and, for every intentional transformation, `resolved_by` keyed by derived variable with the
+specific explanation to the existing check. Preserve this review when regenerating the
+summary only if the digest matches. The S05 check re-reads both sides and detects stale
+evidence. A previous hand-filled trace needs this mapping only when S05 is checked again.
+
 ## Pilots and scientific sampling
 
 A small connection/schema pilot is allowed only when it is excluded from analysis and a full

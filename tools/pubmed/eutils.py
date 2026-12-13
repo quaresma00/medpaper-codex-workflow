@@ -164,7 +164,8 @@ def append_manifest(entry: dict) -> None:
     man = load_manifest()
     man.setdefault("queries", []).append(entry)
     man["updated_at"] = now()
-    manifest_path().write_text(json.dumps(man, indent=2, ensure_ascii=False), encoding="utf-8")
+    from wfcore.readiness import atomic_json
+    atomic_json(manifest_path(), man)
 
 
 # ---------------------------------------------------------------------------
@@ -187,7 +188,8 @@ def esearch(query: str, retmax: int = 100, years: int | None = None, db: str = "
     out = {
         "query": query, "db": db, "at": now(), "retmax": retmax, "years": years,
         "count": int(res.get("count", 0) or 0), "ids": ids, "cache_file": f"06_refs/cache/{name}",
-        "translation": res.get("querytranslation", ""),
+        "translation": res.get("querytranslation", ""), "sort": sort,
+        "cache_sha256": hashlib.sha256((cache_dir() / name).read_bytes()).hexdigest(),
     }
     if record:
         append_manifest(out)

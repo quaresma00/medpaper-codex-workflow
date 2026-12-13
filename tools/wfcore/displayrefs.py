@@ -17,3 +17,53 @@ def normalize(text,target):
     return text
 
 def scrub(text): return LABEL.sub(" ",text)
+
+
+_CALL = re.compile(
+    r"\b(?:(supplementary|supplemental|suppl\.?)\s+)?(figures?|figs?\.?|tables?)\s*(S?\d+)([A-Z])?\b", re.I)
+_PANEL_TAIL = re.compile(
+    r"(?P<range>\s*(?:[-–—−]|(?i:\bto\b))\s*)?(?(range)|(?:\s*,\s*(?:and\s+)?|\s+(?:and|&)\s+))"
+    r"(?P<num>[Ss]?\d+)?(?P<panel>[A-Z]|(?(range)[a-z]|[b-z]))\b(?!\s*[=<>≤≥])")
+
+
+def callouts(text):
+    """Read bracketed and in-prose Figure 1A–C, 1A–1C or Fig. S1A, B and C callouts."""
+    text = re.sub(r"```.*?```", " ", text, flags=re.S)
+    text = re.split(r"(?mi)^#\s+(?:References|Figure legends)\s*$", text)[0]
+    for match in _CALL.finditer(text):
+        kind = "Figure" if match[2].casefold().startswith("fig") else "Table"
+        number = match[3].upper()
+        if match[1] and not number.startswith("S"):
+            number = "S" + number
+        panels = [match[4].upper()] if match[4] and kind == "Figure" else []
+        end = match.end()
+        while panels and (tail := _PANEL_TAIL.match(text, end)):
+            if tail["num"] and tail["num"].upper() != number:
+                break
+            letter = tail["panel"].upper()
+            if tail["range"]:
+                if letter < panels[-1]:
+                    panels.append(f"{panels[-1]}–{letter} (reversed)")
+                    break
+                panels.extend(chr(i) for i in range(ord(panels[-1])+1, ord(letter)+1))
+            else:
+                panels.append(letter)
+            end = tail.end()
+        yield kind, number, panels
+
+
+def panel_callout_problems(plan, calls, *, coverage=False):
+    problems = []
+    for group in ("main_figures", "supp_figures"):
+        for entry in plan.get(group, []):
+            figure = entry["id"]
+            mentions = [panels for kind, number, panels in calls if f"{kind} {number}" == figure]
+            declared = entry.get("panels", [])
+            expected = {str(panel.get("label", "") if isinstance(panel, dict) else panel).strip("() ").upper()
+                        for panel in declared}
+            observed = {letter for panels in mentions for letter in panels}
+            if observed - expected:
+                problems.append(f"{figure}: unknown panel callouts {', '.join(sorted(observed-expected))}")
+            if coverage and observed and all(mentions) and expected - observed:
+                problems.append(f"{figure}: missing panel callouts {', '.join(sorted(expected-observed))}")
+    return problems

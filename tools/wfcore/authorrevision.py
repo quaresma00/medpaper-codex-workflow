@@ -184,9 +184,10 @@ def adopt_layout(project: Path, managed: Path, author: Path, *, managed_sha256: 
     batch = revision.active(project) or {}
     from .state import State
     if (batch.get("schema_version") != 2 or batch.get("status") != "active"
-            or batch.get("review_stage") != "S24_package_human_review"
-            or State(project).load().current != "S24_package_human_review"):
-        raise ValueError("Open and seal a scoped S24 package layout revision before adoption")
+            or batch.get("review_stage") not in {"S24_package_human_review","S25_submission_audit"}
+            or State(project).load().current != batch.get("review_stage")
+            or (batch.get("review_stage")=="S25_submission_audit" and not batch.get("presentation_candidate"))):
+        raise ValueError("Open and seal a scoped S24 package layout revision before adoption (S25 only for presentation corrections)")
     rel, prior = managed_source(project, managed)
     from .journalcontext import build_identity
     identity = build_identity(project)

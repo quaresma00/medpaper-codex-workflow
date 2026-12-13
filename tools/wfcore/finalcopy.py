@@ -53,19 +53,22 @@ def check(project):
     if set(actual) != set(originals): problems.append("final-copy inventory must match every exact required upload, not just edited documents")
     style = load_style(project / "08_submission/docx_style.json")
     manifest = json.loads((project / "08_submission/bundle/manifest.json").read_text(encoding="utf-8"))
-    roles = {str(Path(item["file"]).relative_to("08_submission/bundle")).replace("\\", "/"): item.get("role", "") for item in manifest["items"] if item.get("upload", True)}
+    roles = {str(Path(item["file"]).relative_to("08_submission/bundle")).replace("\\", "/"): item for item in manifest["items"] if item.get("upload", True)}
     for rel in set(actual) & set(originals):
         path, old = actual[rel], originals[rel]
         if path.suffix.lower() in {".docx", ".xlsx"}:
             if canonical(text(old), project) != canonical(text(path), project):
                 problems.append(f"{rel}: visible scientific content changed; reconcile to source, not a manual-copy waiver")
             if path.suffix.lower() == ".docx":
-                role = roles.get(rel, "")
-                wanted = planned_figure_ids(project) if role in {"manuscript", "figure_legends"} else None
+                item = roles.get(rel,{})
+                role = item.get("role","")
+                scope = item.get("legend_scope", style.get("figure_legend_scope","all"))
+                wanted = planned_figure_ids(project,scope) if role in {"manuscript", "figure_legends"} else None
                 problems += audit_docx(path, style, role, wanted, figure_legend_cap())
                 problems += docx_problems(path, load(project), project, role)
         elif _sha256(path) != _sha256(old): problems.append(f"{rel}: changed non-Office scientific asset requires its managed producer")
-    bindings = {FREEZE_REL: _sha256(project / FREEZE_REL), "08_submission/independent_submission_audit.md": _sha256(audit)}
+    from .packagefreeze import MANIFEST_REL
+    bindings = {MANIFEST_REL:_sha256(project/MANIFEST_REL), FREEZE_REL: _sha256(project / FREEZE_REL), "08_submission/independent_submission_audit.md": _sha256(audit)}
     for rel in ("08_submission/target_journal.json", "08_submission/guidelines_extract.md", "08_submission/submission_requirements.json", "08_submission/docx_style.json", "00_input/author_info.json"):
         if (project / rel).is_file(): bindings[rel] = _sha256(project / rel)
     payload["check"] = {"ok": not problems, "problems": problems,

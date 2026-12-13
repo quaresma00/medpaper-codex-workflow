@@ -69,7 +69,7 @@ def _skeleton() -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="manage the medpaper acquisition proof")
-    parser.add_argument("command", choices=["init", "sync", "verify", "audit-joins"])
+    parser.add_argument("command", choices=["init", "sync", "verify", "audit-joins", "trace"])
     from wfcore.paths import project_dir
     parser.add_argument("--project", type=Path, default=project_dir())
     args = parser.parse_args()
@@ -103,6 +103,17 @@ def main() -> int:
         _write(manifest_path, manifest)
         print(f"synchronized {len(raw)} raw and {len(code)} acquisition file(s) -> {manifest_path}")
         print(f"copy this exact value to dataset_summary.json source_hash: {manifest['raw_bundle_sha256']}")
+        return 0
+
+    if args.command == "trace":
+        from wfcore.recordaudit import trace
+        import csv
+        try:
+            result = trace(project)
+        except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, ImportError) as exc:
+            print(f"cannot trace original records: {exc}", file=sys.stderr)
+            return 2
+        print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
 
     if args.command == "audit-joins":

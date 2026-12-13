@@ -217,6 +217,18 @@ def projection(project, rel):
     return _sha256(_safe_path(project, rel)[1])
 
 
+def _build_id(project, context, hashes, assets):
+    from .journalrules import blinded
+    target = load(project, TARGET)
+    values = {"context_id":context["context_id"], "style":hashes["08_submission/docx_style.json"],
+              "profile":hashes[TARGET], "assets":assets}
+    # Original profile-based receipts already bind their flag. Also protect the
+    # resolved mode when only the current guide declares anonymous review.
+    if blinded(project, target, context=context) and "blinded_main_manuscript" not in target:
+        values["anonymous_review"] = True
+    return digest(values)
+
+
 def seal(project):
     context = current(project)
     problems = source_problems(project, context)
@@ -230,14 +242,15 @@ def seal(project):
         if not path.is_file() or _sha256(path) != asset["sha256"]: raise ValueError("Current captured CSL/template asset changed")
         asset_hashes[asset["file"]] = asset["sha256"]
     requirements = load(project, REQUIREMENTS)
+    from .journalrules import effective_ceilings
+    effective_ceilings(requirements)
     requirements["journal_context_id"] = context["context_id"]
     atomic_json(project / REQUIREMENTS, requirements)
     hashes[REQUIREMENTS] = projection(project, REQUIREMENTS)
     # Raw-page/footer changes do not force DOCX builds when executable rules/configs agree.
     build_files = {rel: h for rel, h in hashes.items() if rel != "08_submission/guidelines_extract.md"}
     context["seal"] = {"at": now(), "configs": hashes, "assets": asset_hashes,
-                       "build_id": digest({"context_id":context["context_id"],"style":hashes["08_submission/docx_style.json"],
-                                           "profile":hashes[TARGET],"assets":asset_hashes}),
+                       "build_id": _build_id(project,context,hashes,asset_hashes),
                        "rules_id": digest({"context_id": context["context_id"], "configs": build_files, "assets": asset_hashes}),
                        "rule_ids": [r["id"] for r in requirements["guide_rules"]]}
     atomic_json(project / CONTEXT, context)
@@ -257,8 +270,7 @@ def problems(project):
             if projection(project, rel) != value: result.append(f"Guideline configuration changed: {rel}; reconcile rules then seal")
         for rel, value in sealed.get("assets", {}).items():
             if _sha256(_safe_path(project, rel)[1]) != value: result.append(f"Current CSL asset changed: {rel}")
-        expected_build=digest({"context_id":context["context_id"],"style":sealed["configs"]["08_submission/docx_style.json"],
-                               "profile":sealed["configs"][TARGET],"assets":sealed.get("assets",{})})
+        expected_build=_build_id(project,context,sealed["configs"],sealed.get("assets",{}))
         if sealed.get("build_id")!=expected_build: result.append("Sealed journal build identity is inconsistent")
         return result
     except (OSError, ValueError, KeyError, TypeError) as exc: return [str(exc)]

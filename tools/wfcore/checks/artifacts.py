@@ -13,11 +13,6 @@ LEGENDS = "05_figures/legends.md"
 CAPTIONS = "04_tables/table_captions.md"
 QC = "05_figures/qc/qc_report.json"
 
-ART_CITE_RE = re.compile(
-    r"\b(?:(supplementary|supplemental|suppl\.?)\s+)?(figure|fig\.?|table)\s*(S?\d+)",
-    re.I,
-)
-FENCE_RE = re.compile(r"```.*?```", re.S)
 GROUPS = ("main_figures", "main_tables", "supp_figures", "supp_tables")
 RESULT_CLAIM_RE = re.compile(
     r"\b(?:(?:was|were|is|are|remained)\s+(?:significantly\s+|independently\s+)?"
@@ -406,19 +401,19 @@ def artifact_refs_consistent(ctx: Ctx) -> Result:
         return Result(False, "artifact_refs_consistent", f"{PLAN} missing")
     plan = _plan(ctx)
     planned = _plan_ids(plan)
-    cited: set[str] = set()
+    from ..displayrefs import callouts, panel_callout_problems
+    calls = []
     scanned = []
     for rel in ctx.spec.get("paths", []):
         if not ctx.p(rel).exists():
             continue
         scanned.append(rel)
-        text = FENCE_RE.sub(" ", ctx.read(rel))
-        for supp, kind, num in ART_CITE_RE.findall(text):
-            cited.add(_canon(kind, num, bool(supp) or num.upper().startswith("S")))
+        calls.extend(callouts(ctx.read(rel)))
     if not scanned:
         return Result(False, "artifact_refs_consistent", "no manuscript files to scan")
 
-    problems = []
+    cited = {f"{kind} {number}" for kind, number, _ in calls}
+    problems = panel_callout_problems(plan, calls)
     ghosts = sorted(cited - planned)
     if ghosts:
         problems.append(f"cited but not planned: {', '.join(ghosts)}")

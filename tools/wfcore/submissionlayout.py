@@ -72,10 +72,12 @@ def policy(project: Path, target=None) -> dict:
     if not isinstance(filenames, dict) or any(not isinstance(k, str) or not isinstance(v, str) or Path(v).name != v for k, v in filenames.items()):
         raise ValueError("supplement_filenames must map actual item IDs/roles to safe exact filenames")
     if filenames: _evidence(project, settings, "supplement_filenames")
+    from .journalrules import blinded
+    anonymous = blinded(project, target)
     return {"figures": figures, "figure_legends":figure_legends, "tables": tables,
-            "separate_title_page": bool(target.get("blinded_main_manuscript")) or separate,
+            "separate_title_page": anonymous or separate,
             "title_page_statements": settings.get("title_page_statements"),
-            "blinded": bool(target.get("blinded_main_manuscript")), "supplement_filenames": filenames}
+            "blinded": anonymous, "supplement_filenames": filenames}
 
 
 _STATEMENT_FIELDS = {
@@ -437,7 +439,7 @@ def place_tables(doc, project, entries, style, settings):
 def place_figures(doc, project, settings,style):
     if settings["figures"] != "inline": return []
     from docx.shared import Inches
-    inputs = []
+    inputs, tails = [], {}
     for entry in main_plan(project).get("main_figures", []):
         rel, path = _safe_path(project, entry.get("file", ""))
         anchor_text = entry.get("anchor")
@@ -446,8 +448,30 @@ def place_figures(doc, project, settings,style):
         if path.suffix.lower() not in {".png", ".jpg", ".jpeg"}: raise ValueError("Inline Word figure needs the actual raster preview; retain its separate publication master")
         width = (8.5 if str(style["paper_size"]).upper()=="LETTER" else 8.2677)-2*float(style["margins_in"])
         p = doc.add_paragraph(); p.add_run().add_picture(str(path), width=Inches(width))
-        matches[0]._p.addnext(p._p); inputs.append(path)
+        anchor = matches[0]._p
+        tails.get(anchor, anchor).addnext(p._p)
+        tails[anchor] = p._p
+        inputs.append(path)
     return inputs
+
+
+def _inline_images(doc, project, plan):
+    """Read actual ordered image relationships, including a Word file returned by its author."""
+    import hashlib
+    from docx.oxml.ns import qn
+    drawings = [(p, blip) for p in doc.paragraphs for blip in p._p.iter(qn("a:blip"))]
+    expected = plan.get("main_figures", [])
+    if len(drawings) != len(expected):
+        raise ValueError("Inline image count differs from the current journal plan")
+    placed = {}
+    for entry, (paragraph, blip) in zip(expected, drawings):
+        part = doc.part.related_parts.get(blip.get(qn("r:embed")))
+        source = _safe_path(project, entry["file"])[1]
+        if (part is None or not part.content_type.startswith("image/") or not source.is_file()
+                or hashlib.sha256(part.blob).hexdigest().upper() != _sha256(source)):
+            raise ValueError(f"{entry['id']}: wrong, missing or reordered inline image")
+        placed[entry["id"].casefold()] = paragraph._p
+    return placed
 
 
 def place_legends(doc,project,settings):
@@ -469,6 +493,7 @@ def place_legends(doc,project,settings):
     if not blocks: raise ValueError("No actual figure captions to place")
     plan=main_plan(project)
     entries={e["id"].casefold():e for group in ("main_figures","supp_figures") for e in plan.get(group,[])}
+    images = _inline_images(doc, project, plan) if settings["figures"] == "inline" else {}
     tails={}
     for index,block in enumerate(blocks):
         entry=entries.get(block["id"].casefold())
@@ -479,6 +504,10 @@ def place_legends(doc,project,settings):
         # Each caption paragraph is tagged structurally; no hidden/white text or
         # machine tokens are inserted into the actual manuscript's visible content.
         anchor_node=candidates[0]._p
+        if block["id"].casefold() in images:
+            if entry.get("anchor") != anchor:
+                raise ValueError(f"{block['id']}: use the same first-citation anchor for an inline image and its caption")
+            anchor_node = images[block["id"].casefold()]
         after=tails.get(anchor_node,anchor_node)
         for j,p in enumerate(block["paragraphs"]):
             marker=OxmlElement("w:bookmarkStart");marker.set(qn("w:id"),str(60000+index*100+j))
@@ -496,7 +525,8 @@ def inline_legends(project):
 
 def caption_problems(doc,expected,cap=None):
     from docx.oxml.ns import qn
-    blocks=[];current=[]
+    blocks=[];current=[];problems=[]
+    paired = bool(len(doc.inline_shapes))
     for p in doc.paragraphs:
         markers=[n.get(qn("w:name"),"") for n in p._p.iter(qn("w:bookmarkStart"))]
         marker=next((m for m in markers if m.startswith("medpaper_caption_")),None)
@@ -504,19 +534,27 @@ def caption_problems(doc,expected,cap=None):
         if marker.endswith("_0"):
             if current: blocks.append(current)
             current=[]
+            if paired and re.match(r"^(?:Figure|Fig\.)\s+\d+\b", p.text.strip(), re.I):
+                previous = p._p.getprevious()
+                if previous is None or len(list(previous.iter(qn("a:blip")))) != 1:
+                    problems.append("Each inline main caption must immediately follow its own figure")
         current.append(p.text.strip())
     if current: blocks.append(current)
-    ids=[];problems=[]
+    ids=[]
     for block in blocks:
-        match=re.match(r"^(Figure\s+S?\d+)\b",block[0],re.I)
+        match=re.match(r"^(?:Figure|Fig\.)\s+(S?\d+)\b",block[0],re.I)
         if not match: problems.append("Inline caption lacks a figure identifier");continue
-        ids.append(re.sub(r"\s+"," ",match[1]).casefold())
+        ids.append("figure " + match[1].casefold())
         content=" ".join(block)
         if len(content)<40: problems.append("Inline figure caption lacks sufficient decoding text")
         if cap is not None and len(re.findall(r"\b[A-Za-z][A-Za-z0-9'-]*\b",content))>cap:
             problems.append("Inline figure caption exceeds the actual journal word limit")
     wanted=[re.sub(r"\s+"," ",x).casefold() for x in expected]
-    if sorted(ids)!=sorted(wanted): problems.append("Inline caption inventory differs from planned figure identifiers")
+    def by_series(values):
+        return ([x for x in values if not x.startswith("figure s")],
+                [x for x in values if x.startswith("figure s")])
+    if by_series(ids) != by_series(wanted):
+        problems.append("Inline caption inventory or reading order differs from planned figure identifiers")
     return problems
 
 
@@ -543,6 +581,11 @@ def docx_problems(path, project, role):
             except (OSError, ValueError) as exc: problems.append(str(exc))
         if role == "manuscript":
             if settings["figures"] == "separate" and doc.inline_shapes: problems.append("figures are embedded although the current guide does not require inline figures")
+            if settings["figures"] == "inline":
+                try:
+                    _inline_images(doc, project, main_plan(project))
+                except (OSError, ValueError, KeyError) as exc:
+                    problems.append(str(exc))
             body = list(doc.element.body)
             refs_p = section_heading(doc, labels.get("References","References"))
             legend_p = section_heading(doc, labels.get("Figure legends","Figure legends"))

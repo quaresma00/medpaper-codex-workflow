@@ -27,7 +27,10 @@ than impressions. A wrong GO here wastes the entire pipeline.
 .\.venv\Scripts\python.exe tools/pubmed/client.py search --query "<strategy>" --retmax 100
 .\.venv\Scripts\python.exe tools/pubmed/client.py search --query "<strategy>" --retmax 100 --years 5
 ```
-3. Fetch records for the most relevant hits so you are reading real abstracts:
+3. Search already retrieves the records for the returned IDs. Cite only actual hits as
+   `[@pmidNNN]` with their saved XML. If no abstract is available, register and read
+   the article. A zero-hit response can be genuine but cannot establish novelty alone.
+   Use fetch to read the relevant abstracts in detail:
 ```
 .\.venv\Scripts\python.exe tools/pubmed/client.py fetch --ids 12345678,23456789 --with-abstract
 ```

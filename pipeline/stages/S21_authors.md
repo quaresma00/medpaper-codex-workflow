@@ -12,8 +12,12 @@ been assembled, independently reviewed, user-reviewed and matched to a journal.
 Reuse already supplied facts and ask once for only journal-required missing items. Keep
 `00_input/author_info.json` as the single administrative source for every consuming file.
 Ask for the exact author order and names, affiliations, ORCIDs, corresponding-author
-details, funding/grants and conflicts only when missing. Derive supported ethics/consent and
-data availability from the existing source/design governance assessment; ask only unresolved facts.
+details, funding/grants and conflicts only when missing. Reuse actual S03 ethics and consent choices.
+Run `tools/study_policy.py --questions` for unresolved choices only, including older
+projects. Ask the author directly using those options. Save real replies, then use
+`tools/study_policy.py --apply` to fill gaps. Read existing wording against each answer
+and data access evidence, including committee details and consent scope. Resolve conflicts
+before building. Never infer a waiver from public access or approval alone.
 Collect journal-required missing
 acknowledgements, CRediT roles, preprint and prior presentation. Never invent author-owned facts or institutional decisions.
 

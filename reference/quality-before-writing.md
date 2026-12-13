@@ -20,39 +20,42 @@ Also record `statistical_reporting`: integer `primary_comparisons`, substantive 
 `effect_measures`, `intervals`, `exploratory_labeling`. Explain no adjustment when justified;
 do not choose significance rules after seeing results. S06 retains these in the final contract.
 
-After results, `dataset_summary.json.source_record_check` records `eligible_records`,
-`selection_basis`, `reviewer`, `checked_at`, and ten distinct `cases` (all if fewer than ten).
-Each case: private local `record_locator`, `source_file`, `source_sha256`, `derived_file`,
-`derived_sha256`, `comparisons` (each `variable`, actual `source_value`, actual `derived_value`,
-and `resolved_by` explaining legitimate transformations or the verified producer correction).
-Actually return to records: ten duplicate labels or a generated PASS are not validation.
-Cover groups/outcomes/edge cases with reproducible selection, not just convenient agreement.
+After results, use `tools/data_manifest.py trace` with the source-to-analysis mapping in
+`dataset_summary.json.source_record_check` (see `data-acquisition-integrity.md`). It selects
+ten actual rows, or all if fewer, and follows their keys into the original payloads.
+Review the selected groups, outcomes and real discrepancies locally before recording the
+observation digest and the review. Handwritten matching values do not verify records.
 This QC sample NEVER replaces full acquisition or full-cohort analysis. Keep identifiers local.
 If only aggregates exist, explain the unavailable row-level trace and establish a scientifically
 valid source-to-aggregate check with the author; do not invent patient records to meet ten.
 
-## Governance: assess from evidence, ask only the missing fact
+## Governance and actual author decisions
 
-Use `tools/study_policy.py` (and `--apply` at S21 to fill missing supported author-info declarations without overwriting existing facts); it saves one concise assessment in `01_protocol/governance.json`.
-For each source, record `ethics_applicability`, `consent_applicability`, `applicability_reason`;
-official `policy_evidence` has `source` URL/local authority, `retrieved_at`, local text `file`,
-`sha256`, and short exact `excerpt`. Use source-specific and applicable institutional/jurisdiction
-rules, not a universal country rule. Retrieve official policies before questioning the author.
+At S03 run `tools/study_policy.py --questions` and ask **the user** the two returned
+multiple-choice questions together per source, in Chinese. No choice is the default.
+Use the available question tool, or show numbered choices in chat. Do not infer an answer
+from the study type, deidentification, approval number or an answer for another cohort.
 
-Ethics: `institutional_review` or `not_required_by_applicable_policy`. Consent: `required`,
-`not_required_by_applicable_policy`, `documented_waiver`. Nonpublic/identifiable data, vulnerable
-participants, prospective collection and biospecimens need actual institutional determination;
-include evidence with `kind: institutional` and actual `institutional_evidence`, never AI-created
-approval/exemption/waiver. Anonymity alone is not exemption. State conclusions and their basis.
-For mixed-source studies assess every source separately; a public source does not exempt local data.
+- 伦理审查可选已获审批、正式认定豁免、此次使用无需另审、尚未获批或正在申请、尚不确定。
+- 参与研究的知情同意可选已取得、已获正式豁免、此次使用无需另取、需要但尚未取得、尚不确定。
 
-At S21 reuse this assessment and existing author facts, automatically draft supported availability
-from source/access/licence/redistribution constraints, and ethics/consent from the established
-policy plus documented institutional facts. Do not promise access "on reasonable request" without
-authority. Do not ask authors to repeat known facts. Ask ONLY the unresolved material item,
-such as the actual local approval or consent-waiver decision. Authorship/funding/conflicts remain
-author-owned. Keep one author_info source for final consumers and bind declarations to it.
-Do not silently overwrite an existing author declaration; reconcile actual contradictions.
+Store actual selections using `tools/study_policy.py --answers-file project/temp/choices.json`.
+The UTF-8 JSON maps the exact returned source key to an object with `ethics` and/or
+`consent` using the returned option codes. Never choose for the user. Partial responses
+persist in the existing governance record. Pending/unsure cannot support declarations.
+Follow up only on the outstanding fact when needed. Reuse choices for unchanged sources,
+including at S21. A material design/source change reopens only relevant decisions.
+An author answer records what the user reported. Never turn it into a claim that an
+approval document was inspected or that a waiver was granted for another source.
+
+Independently derive data availability from real access and redistribution conditions.
+For each source record `policy_evidence` with source, retrieved_at, local UTF-8 text file,
+sha256 and exact excerpt. Access rules do not decide ethics or consent. Never request extra
+approval documents by default. At S21 use `tools/study_policy.py --apply` to fill missing
+supported fields only. Keep committee names, numbers and dates exactly as supplied if
+needed. If author wording already exists, compare the two choices to it, preserve richer
+confirmed details and resolve conflicts before using it. Consent for publication of
+identifiable material is distinct from consent to participate.
 
 This is applicability evaluation, not legal advice or an ethics committee's decision. Primary
 basis checked 2026-10-24: [ICMJE participant protection](https://www.icmje.org/recommendations/browse/roles-and-responsibilities/protection-of-research-participants.html),

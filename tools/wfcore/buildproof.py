@@ -120,7 +120,15 @@ def inputs_current(receipt: dict) -> bool:
         if p in receipt.get("engine_inputs",[]): continue
         path=Path(p)
         if not path.is_file(): return False
-        if p in receipt.get("source_projections",{}):
+        if (receipt.get("tool") == "discussion_materials" and path.name == "deepread_index.json"
+                and receipt.get("parameters", {}).get("selection_sha256")):
+            from .discussion import discussion_selection, selection_digest
+            try:
+                selected = discussion_selection(json.loads(path.read_text(encoding="utf-8")))
+                if selection_digest(selected) != receipt["parameters"]["selection_sha256"]: return False
+            except (ValueError, TypeError, AttributeError, OSError):
+                return False
+        elif p in receipt.get("source_projections",{}):
             from .journalcontext import projection,TARGET
             if projection(path.parents[1],TARGET)!=receipt["source_projections"][p]: return False
         elif _sha256(path)!=h: return False

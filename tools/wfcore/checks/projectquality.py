@@ -4,7 +4,6 @@ import json
 import re
 from . import Ctx,Result,check
 from ..readiness import load
-from ..packagefreeze import _safe_path,_sha256
 
 @check("journal_requirements_current")
 def journal_requirements_current(ctx):
@@ -49,8 +48,14 @@ def study_governance(ctx):
     try:
         actual=assess(ctx.project); saved=load(ctx.project,REPORT)
         problems=actual["unresolved"]+([] if actual==saved else ["Governance assessment stale; run tools/study_policy.py"])
+        if not problems and ctx.stage.id=="S21_authors":
+            from ..studypolicy import author_declarations
+            facts=load(ctx.project,"00_input/author_info.json")
+            merged=author_declarations(ctx.project,facts)
+            if merged!=facts:
+                problems.append("Missing author declarations. Run tools/study_policy.py --apply and verify the wording")
     except (OSError,ValueError,KeyError) as exc: problems=[str(exc)]
-    return Result(not problems,"study_governance","; ".join(problems) or "Design/source-specific assessment supported; no invented institutional decisions")
+    return Result(not problems,"study_governance","; ".join(problems) or "Separate author ethics and consent decisions with source-specific data access evidence")
 
 @check("variable_definitions")
 def variable_definitions(ctx):
@@ -79,28 +84,12 @@ def statistical_reporting_plan(ctx):
 
 @check("source_record_spotcheck")
 def source_record_spotcheck(ctx):
+    from ..recordaudit import verify
     try:
-        rows=load(ctx.project,"03_analysis/results/dataset_summary.json").get("source_record_check",{})
-        population=rows.get("eligible_records"); cases=rows.get("cases",[])
-        if type(population) is not int or population<1: raise ValueError("Record the eligible source-record count")
-        if len(cases)!=min(10,population) or len({r.get("record_locator") for r in cases})!=len(cases): raise ValueError("Trace ten distinct cases (all when fewer) to source; this is QC, never analysis sampling")
-        if len(str(rows.get("selection_basis","")))<20: raise ValueError("State reproducible case selection covering outcome/groups and edge cases, not convenient matching records")
-        digests={}
-        for case in cases:
-            for field in ("record_locator","source_file","source_sha256","derived_file","derived_sha256","comparisons"):
-                if not case.get(field): raise ValueError(f"Spotcheck needs actual {field}")
-            for prefix in ("source","derived"):
-                from ..datasources import input_path
-                path=input_path(ctx.project,case[prefix+"_file"]) if prefix=="source" else _safe_path(ctx.project,case[prefix+"_file"])[1]
-                if not path.is_file(): raise ValueError("Source/derived record-check file missing")
-                if path not in digests: digests[path]=_sha256(path)
-                if digests[path].casefold()!=case[prefix+"_sha256"].casefold(): raise ValueError("Source/derived record-check evidence drifted")
-            if not isinstance(case["comparisons"],list) or not case["comparisons"]: raise ValueError("Actually compare source fields and derived fields, not an empty checklist")
-            if any(not item.get("variable") or "source_value" not in item or "derived_value" not in item for item in case["comparisons"]): raise ValueError("Each comparison needs the actual variable and both observed values, including explicit nulls")
-            if any(item.get("source_value")!=item.get("derived_value") and len(str(item.get("resolved_by","")))<20 for item in case["comparisons"]): raise ValueError("Unresolved source/derived discrepancy; correct producer and affected results")
-        if not rows.get("reviewer") or not rows.get("checked_at"): raise ValueError("Record who actually checked the source records and when")
-    except (OSError,ValueError,KeyError,TypeError) as exc: return Result(False,"source_record_spotcheck",str(exc))
-    return Result(True,"source_record_spotcheck","Ten-case/all-small-cohort source trace recorded and bound; not certification of every clinical record")
+        verify(ctx.project)
+    except (OSError, ValueError, KeyError, TypeError, IndexError, csv.Error, ImportError) as exc:
+        return Result(False, "source_record_spotcheck", str(exc))
+    return Result(True, "source_record_spotcheck", "Selected records re-read from original and analysis files with actual field comparisons")
 
 @check("reference_usage")
 def reference_usage(ctx):

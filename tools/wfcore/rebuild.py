@@ -112,10 +112,16 @@ def run(project: Path, *, dry: bool = False, execute=None, only=None) -> int:
     from .state import State
     project = project.resolve()
     state = State(project).load()
-    if state.current not in {"S23_package", "S24_package_human_review"}:
-        raise ValueError("Package rebuilding belongs to S23 or a scoped S24 revision")
-    guard_build(project)
     round_record = active(project)
+    at_audit = state.current == "S25_submission_audit"
+    if at_audit:
+        from .revision import permits
+        if (not permits(project,"S23_package") or round_record.get("review_stage") != state.current
+                or not round_record.get("presentation_candidate")):
+            raise ValueError("S25 rebuild requires an active, sealed presentation correction with S23 owner checks")
+    elif state.current not in {"S23_package", "S24_package_human_review"}:
+        raise ValueError("Package rebuilding belongs to S23 or a scoped S24/S25 revision")
+    guard_build(project)
     if round_record:
         from .revision import scope_problems
         problems = scope_problems(project, round_record)

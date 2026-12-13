@@ -171,9 +171,12 @@ def evidence_count(project: Path, spec: object, raw_paths: set[str]) -> int:
         if not re.fullmatch(r"\d+", text):
             raise ValueError("text_integer file does not contain exactly one non-negative integer")
         return int(text)
+    if kind == "table_rows":
+        from .recordaudit import records
+        return sum(1 for _ in records(project, spec))
     raise ValueError(
         "unsupported evidence kind; use delimited_rows, jsonl_rows, json_array_length, "
-        "json_pointer_integer, json_pointer_length, or text_integer"
+        "json_pointer_integer, json_pointer_length, table_rows, or text_integer"
     )
 
 
@@ -528,6 +531,7 @@ def validate(project: Path, state: object | None = None) -> Validation:
     received_total = 0
     incomplete = 0
     source_counts: dict[str, int] = {}
+    payloads = set()
     for index, source in enumerate(sources):
         label = f"sources[{index}]"
         if not isinstance(source, dict):
@@ -564,10 +568,11 @@ def validate(project: Path, state: object | None = None) -> Validation:
             problems.append(f"{label}.received_count_evidence must contain raw payload count proof")
         else:
             try:
-                proved_received = sum(counts.count(item, raw_paths) for item in received_specs)
+                from .recordaudit import received_count
+                proved_received = received_count(project, source, received_specs, counts, raw_paths, payloads)
                 if proved_received != received:
                     problems.append(f"{label}.records_received={received}, evidence proves {proved_received}")
-            except (OSError, UnicodeError, ValueError, KeyError, IndexError, json.JSONDecodeError) as exc:
+            except (OSError, UnicodeError, ValueError, KeyError, IndexError, TypeError, csv.Error, ImportError) as exc:
                 problems.append(f"{label}.received_count_evidence cannot be verified: {exc}")
         if source.get("truncation_applied") is not False:
             problems.append(f"{label}.truncation_applied must be false")

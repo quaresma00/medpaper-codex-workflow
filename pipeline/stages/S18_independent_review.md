@@ -58,7 +58,11 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    this existing report after verifying the files actually reviewed are unchanged.
    Under Reader comprehension explain the clinical question, population/comparison,
    principal result and what cannot be inferred in plain language; identify ambiguous
-   displays by ID. Under Medical presentation judge whether prose, table labels/footnotes,
+   displays by ID. For a full manuscript round quote at least four consecutive words
+   from the actual Discussion inside double quotation marks in `Reader comprehension`.
+   Explain the inference, agreement or difference with prior studies, alternative
+   explanations and likely direction of bias. Address any repetition of Results.
+   Under Medical presentation give distinct display-specific evidence and judge whether prose, table labels/footnotes,
    figure encodings and legends work for a medical reader without pipeline knowledge.
    Review numeric identities, not merely whether the same number exists somewhere in JSON.
    Hash coverage proves the input version, not actual understanding or scientific validity.

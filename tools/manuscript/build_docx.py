@@ -90,6 +90,9 @@ def load_style(path: Path) -> dict:
     project = path.resolve().parent.parent if path.resolve().parent.name == "08_submission" else project_root()
     from wfcore.journalspec import load
     defaults["journal_profile"] = load(project)
+    if defaults["journal_profile"]:
+        from wfcore.journalrules import blinded
+        defaults["journal_profile"]["blinded_main_manuscript"] = blinded(project, defaults["journal_profile"])
     defaults["journal_project"] = str(project)
     return defaults
 

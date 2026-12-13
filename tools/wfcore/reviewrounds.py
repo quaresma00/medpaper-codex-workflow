@@ -12,6 +12,7 @@ from pathlib import Path
 
 from .packagefreeze import _safe_path, _sha256, expected_files
 from .readiness import atomic_json, reader_inputs
+from .authorhandoff import require_current
 
 SCOPES = {
     "manuscript": ("M", "manuscript_human_reviewed", "NO_FURTHER_REVIEW", "07_manuscript/human_review.md"),
@@ -124,6 +125,9 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
         record.update(review_kind="author_package",schema_version=6,mode="author presentation",
                       presented_artifacts=current,findings=[],reports=[])
     if early_context: record["early_science_context"]=True
+    if (scope=="manuscript" and version_tuple(pin)>=(1,35,0) and mode!="delta"
+            and "07_manuscript/full_manuscript.md" in selection):
+        record["clinical_reading_required"]=True
     record["report_destination"]=f".wf/review_inbox/{record['id']}.md"
     if record["schema_version"] >= 5:
         from .reviewguard import snapshot
@@ -160,6 +164,21 @@ def prepare_revalidation(project: Path, scope: str) -> dict:
     return record
 
 
+def verify_clinical_reading(project,bodies):
+    """Anchor the existing clinical critique to the manuscript, without scoring judgment."""
+    from .manuscript_scope import chapters
+    text=(project/"07_manuscript/full_manuscript.md").read_text(encoding="utf-8")
+    normalize=lambda s: " ".join(s.split())
+    discussion=[normalize(text[content:end]) for h,_,content,end in chapters(text) if h=="discussion"]
+    critique=bodies.get("Reader comprehension","")
+    quotes=re.findall(r'["“「]([^"”」\n]+)["”」]',critique)
+    if not any(normalize(q) in passage and len(normalize(q).split())>=4
+               for passage in discussion for q in quotes):
+        raise ValueError("Reader comprehension needs a quoted passage from the actual Discussion and a clinical interpretation")
+    if normalize(critique)==normalize(bodies.get("Medical presentation","")):
+        raise ValueError("Give display-specific clinical findings separately from the argument critique")
+
+
 def attach(project: Path, scope: str, report: Path, *, revalidation: bool = False) -> dict:
     record = latest(project, scope)
     if record and record.get("review_kind")=="author_package":
@@ -192,6 +211,8 @@ def attach(project: Path, scope: str, report: Path, *, revalidation: bool = Fals
         headings+=("Medical presentation",)
     from .reviewfindings import sections
     bodies=sections(text)
+    if record.get("clinical_reading_required") and not revalidation:
+        verify_clinical_reading(project, bodies)
     for heading in headings:
         if len(bodies.get(heading, "")) < 80:
             raise ValueError(f"review needs substantive {heading} findings")
@@ -254,6 +275,7 @@ def _close_author_package(project,record,changes,kept,unresolved):
 
 def close(project: Path, scope: str, changes: list, kept: list, unresolved: int = 0, author_decisions: dict | None = None, resolutions: dict | None = None) -> dict:
     record = latest(project, scope)
+    if scope=="package": require_current(project)
     if record and scope=="package" and record.get("review_kind")=="author_package":
         return _close_author_package(project,record,changes,kept,unresolved)
     if not record or record.get("closed_at") or not record.get("report"):
@@ -303,7 +325,7 @@ def decide(project: Path, scope: str, answer: str, words: str) -> dict:
     from .argtext import intact
     intact(words)
     record = latest(project, scope)
-    if not record or not record.get("closed_at") or record.get("user_decision"):
+    if not record or not record.get("closed_at"):
         raise ValueError("a closed round awaiting the actual user answer is required")
     if answer not in {"another_round", "no_further_review"} or len(words.strip()) < 2:
         raise ValueError("preserve the explicit user answer; generic continuation is not approval")
@@ -313,16 +335,32 @@ def decide(project: Path, scope: str, answer: str, words: str) -> dict:
         raise ValueError("review files/context changed after closure; do not reuse this approval")
     if answer == "no_further_review" and record.get("unresolved"):
         raise ValueError("unresolved objective defects/user-owned facts prevent approval; preferences may be kept with reasons")
-    record["user_decision"] = {"value": answer, "words": words, "at": now()}
-    save(project, record)
-    if latest(project,scope)["user_decision"]["words"] != words:
-        raise ValueError("Stored author text differs; no approval may be recorded")
-    summary(project, record)
+    if scope=="package" and answer=="no_further_review":
+        require_current(project)
+    existing = record.get("user_decision")
+    if existing:
+        if existing.get("value") != answer or existing.get("words") != words:
+            raise ValueError("An existing author answer cannot be replaced; start the correct review round")
+    else:
+        record["user_decision"] = {"value": answer, "words": words, "at": now()}
+    # Publish the summary first. A failed write leaves the same round retryable.
+    # If a later write failed, retry this same answer without a second decision.
+    summary(project,record)
+    if not existing:
+        save(project,record)
+    if (latest(project,scope)!=record or
+            json.loads((project/ROOT/f"{record['id']}.json").read_text(encoding="utf-8"))!=record):
+        raise ValueError("Review records changed; cannot confirm")
     if answer == "no_further_review":
         from .state import State
         state = State(project).load()
-        state.record_decision(SCOPES[scope][1], SCOPES[scope][2],
-                              f"{record['id']}: Actual author statement: {words}. Acceptance binds this closed review round and its exact current files; it is not inferred from continuation.")
+        key,value = SCOPES[scope][1:3]
+        prior=state.decision(key) or {}
+        why=f"{record['id']}: Actual author statement: {words}. Acceptance binds this closed review round and its exact current files; it is not inferred from continuation."
+        if prior.get("value")!=value or prior.get("rationale")!=why:
+            if existing and (prior or state.data.get("active_revision_round")):
+                raise ValueError("Cannot reinstate an invalidated decision during a new review")
+            state.record_decision(key,value,why)
     return record
 
 
@@ -366,6 +404,7 @@ def summary(project: Path, record: dict) -> None:
 
 
 def approved(project: Path, scope: str) -> dict:
+    if scope=="package": require_current(project)
     record = latest(project, scope)
     author=bool(record and scope=="package" and record.get("review_kind")=="author_package")
     if not record or not record.get("closed_at") or (not author and not record.get("report")) or record.get("unresolved"):

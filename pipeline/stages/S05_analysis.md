@@ -74,6 +74,14 @@ this decision against actual methods, results and finished displays before Abstr
    Retired outputs cannot supply current manuscript numbers or become active facts by copying
    a value. Recompute a genuinely corrected result through its producer when necessary.
 
+## Check selected records against their originals
+
+After results, follow the S05 trace example in `reference/data-acquisition-integrity.md`.
+Run `tools/data_manifest.py trace` against the actual S04 output and source columns.
+Inspect the selected pairs locally, reconcile differences and retain the current observed
+digest with the review in the producer's dataset summary. Never type matching values,
+invent patient IDs or treat this quality check as permission to sample the analysis.
+
 ## Outputs
 - `03_analysis/method_scan.md`
 - `03_analysis/analysis_log.md`

@@ -132,6 +132,8 @@ def write_freeze(project: Path, output: Path | None = None) -> Path:
         output.relative_to(project)
     except ValueError as exc:
         raise ValueError("freeze manifest must remain inside the project directory") from exc
+    from .authorhandoff import require_current
+    require_current(project)
     payload = build_freeze(project)
     release = project / "08_submission/releases" / payload["freeze_id"]
     release.mkdir(parents=True, exist_ok=True)
@@ -153,7 +155,11 @@ def write_freeze(project: Path, output: Path | None = None) -> Path:
         release_manifest.chmod(release_manifest.stat().st_mode & ~stat.S_IWUSR & ~stat.S_IWGRP & ~stat.S_IWOTH)
     sync_evidence(project)
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    from .readiness import atomic_json
+    if build_freeze(project)["freeze_id"]!=payload["freeze_id"]:
+        raise ValueError("The upload inventory changed during freeze")
+    require_current(project)
+    atomic_json(output,payload)
     return output
 
 
@@ -168,6 +174,12 @@ def verify_freeze(project: Path, freeze: Path | None = None) -> tuple[bool, list
         return False, [f"{FREEZE_REL} invalid JSON: {exc}"], 0
 
     problems: list[str] = []
+    if freeze == (project / FREEZE_REL).resolve():
+        from .authorhandoff import require_current
+        try:
+            require_current(project)
+        except (OSError, ValueError, KeyError) as exc:
+            problems.append(str(exc))
     if payload.get("schema_version") != 2 or payload.get("algorithm") != "SHA-256":
         problems.append("legacy/malformed freeze: return to S24 to confirm an upload-only read-only release")
     records = payload.get("files")

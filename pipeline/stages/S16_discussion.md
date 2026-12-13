@@ -5,7 +5,7 @@ subheadings are optional when the design/current journal examples actually justi
 
 ## Prepare the writer's materials
 
-The executor reads the actual accepted findings and selected full-text notes, then prepares
+The executor reads the actual accepted findings and only the full-text notes assigned to Discussion, then prepares
 supported narrative points in the EXISTING sources:
 
 - `01_protocol/study_facts.json`: `main_finding`, `clinical_relevance`, `cannot_claim`.

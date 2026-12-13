@@ -113,6 +113,17 @@ def enabled(project):
             or (project / MATERIALS).exists() or (project / OUTLINE).exists())
 
 
+def discussion_selection(index):
+    from .checks.refs import _deepread_sections
+    if not isinstance(index.get("selected"), list):
+        raise ValueError("Provide the selected deep-read records")
+    return [row for row in index["selected"] if "discussion" in _deepread_sections(row)]
+
+
+def selection_digest(selected):
+    return hashlib.sha256(json.dumps(selected, sort_keys=True).encode()).hexdigest()
+
+
 def prepare(project):
     """Create the writer's plain-language packet from actual existing notes.
 
@@ -129,7 +140,7 @@ def prepare(project):
     for field in ("main_finding", "clinical_relevance", "cannot_claim"):
         if not isinstance(facts.get(field), str):
             raise ValueError(f"study_facts.{field} must be the actual plain-language narrative, not a JSON result/metadata dump")
-    selected = load(project, "06_refs/deepread/deepread_index.json").get("selected", [])
+    selected = discussion_selection(load(project, "06_refs/deepread/deepread_index.json"))
     # Current Results is a backstage identity dependency, never writer payload.
     sources = [notes_path, facts_path, index_path, results_path, Path(__file__)]
     comparisons = [_part(notes, ("Comparison with prior work", "Comparison with prior studies", "Prior comparisons", "Discussion points"))]
@@ -170,7 +181,8 @@ def prepare(project):
     finally:
         temporary.unlink(missing_ok=True)
     buildproof.record(project, output, sources, entrypoints=[notes_path, facts_path, index_path],
-                      tool="discussion_materials", parameters={"schema": 1})
+                      tool="discussion_materials", parameters={"schema": 2,
+                          "selection_sha256": selection_digest(selected)})
     return {"materials": MATERIALS, "outline": OUTLINE, "source_files": len(sources)-1}
 
 

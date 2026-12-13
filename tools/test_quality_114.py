@@ -27,6 +27,8 @@ class QualityTests(unittest.TestCase):
                 "ethics_applicability":"not_required_by_applicable_policy","consent_applicability":"not_required_by_applicable_policy","applicability_reason":"The documented test policy applies specifically to this anonymous secondary use.",
                 "policy_evidence":[{"source":"https://example.org/policy","retrieved_at":"2026-10-24","file":"02_data/policy.txt","sha256":_sha256(policy),"excerpt":policy.read_text()}]}
         self.data("01_protocol/idea.json",{"design":"secondary database analysis","research_context":{"jurisdiction":"synthetic local policy","vulnerable_groups":False,"sources":[source]}})
+        choices=studypolicy.assess(self.project)["questions"]
+        studypolicy.save(self.project,{choices[0]["key"]:{"ethics":"not_required","consent":"not_required"}})
         return source
     def test_order_is_tables_figures_results_then_reconcile(self):
         self.assertEqual([self.pipe.next_of(s).id for s in ("S08_methods","S10_tables","S11_figures","S09_results")],["S10_tables","S11_figures","S09_results","S12_reconcile"])
@@ -70,9 +72,19 @@ class QualityTests(unittest.TestCase):
         self.assertFalse(self.ctx("source_record_spotcheck",stage="S05_analysis").ok)
         source=self.text("02_data/raw/test.csv","id,outcome\n1,0\n2,1\n3,0\n")
         derived=self.text("02_data/derived/test.csv",source.read_text())
-        cases=[{"record_locator":f"synthetic row {i}","source_file":"02_data/raw/test.csv","source_sha256":_sha256(source),"derived_file":"02_data/derived/test.csv","derived_sha256":_sha256(derived),"comparisons":[{"variable":"outcome","source_value":v,"derived_value":v}]} for i,v in ((1,0),(2,1),(3,0))]
-        check={"eligible_records":3,"selection_basis":"All three synthetic records, preserving zero and event states.","reviewer":"Controlled synthetic test","checked_at":"2026-10-24","cases":cases}
-        self.data("03_analysis/results/dataset_summary.json",{"source_record_check":check})
+        from wfcore import dataproof, recordaudit
+        raw=dataproof.inventory(self.project,"02_data/raw")
+        digest=dataproof.bundle_sha256(raw)
+        output={"path":"02_data/derived/test.csv"}
+        self.data(dataproof.MANIFEST_REL,{"raw_files":raw,"raw_bundle_sha256":digest,
+            "analysis_dataset":{"n_rows":3,"output":output},
+            "sources":[{"id":"data","record_key":["id"],"received_count_evidence":[{"path":"02_data/raw/test.csv","kind":"delimited_rows"}]}]})
+        check={"plan":{"derived":output,"comparisons":[{"source_id":"data","variable":"outcome"}]},
+               "selection_basis":"All three synthetic records, preserving zero and event states.","reviewer":"Controlled synthetic test","checked_at":"2026-10-24"}
+        summary={"source_record_check":check,"n_rows":3,"source_hash":digest}
+        self.data(dataproof.SUMMARY_REL,summary)
+        check["observed_sha256"]=recordaudit.trace(self.project)["observed_sha256"]
+        self.data(dataproof.SUMMARY_REL,summary)
         self.assertTrue(self.ctx("source_record_spotcheck",stage="S05_analysis").ok)
         self.text("02_data/derived/test.csv","changed")
         self.assertFalse(self.ctx("source_record_spotcheck",stage="S05_analysis").ok)

@@ -361,10 +361,18 @@ def _seal_round(state: State, pipe, why: str, confirm_scientific_route: bool = F
         state.data["current"] = "S19_human_review"
         state.data["resume_package_revision"] = revision["round_id"]
         state.save()
+    elif revision["review_stage"] == "S25_submission_audit" and not revision["presentation_candidate"]:
+        # A different target or a newly composed package cannot inherit this audit.
+        revision["review_stage"]="S24_package_human_review"
     scoped.plan_scope(project, pipe, revision)
     revision.update({"status": "active", "sealed_at": _now(), "seal_instruction": why})
     _write_round(round_path, revision)
     review_stage = revision["review_stage"]
+    if state.current=="S25_submission_audit" and review_stage=="S24_package_human_review":
+        state.stage_info(state.current)["status"]="pending"
+        state.data["current"]=review_stage
+        state.stage_info(review_stage)["status"]="active"
+        state.event("package_reconfirmation","New package needs S24 author review and S25 audit; prior releases preserved")
     invalidations: set[str] = set()
     for item in revision["items"]:
         if revision["presentation_candidate"]:
@@ -509,7 +517,8 @@ def _cmd_close(args, state: State) -> int:
         raise ValueError("close summary must describe the completed round in at least 40 characters")
     if revision.get("schema_version") == 2:
         checked = revision.get("validation", {})
-        if not checked.get("ok") or checked.get("input_signature") != scoped.input_signature(state.dir.parent, revision):
+        observed = scoped.snapshot(state.dir.parent)
+        if not checked.get("ok") or checked.get("input_signature") != scoped.input_signature(state.dir.parent, revision, observed):
             raise ValueError("run rework.py check on the final files; typed validation labels alone cannot close a round")
         checked_at = datetime.fromisoformat(checked.get("checked_at", ""))
         if not 0 <= (datetime.now(timezone.utc) - checked_at).total_seconds() < 86400:
@@ -519,9 +528,12 @@ def _cmd_close(args, state: State) -> int:
                 from wfcore.determinism import holds
                 if not scoped.renewable(receipt["path"]) and not holds(state.dir.parent, receipt):
                     raise ValueError("a marked file changed; mark its final version again before closing")
-        scoped.refresh_evidence(state.dir.parent, registry.load(state.config()), state, revision)
-        if checked.get("input_signature") != scoped.input_signature(state.dir.parent, revision):
+        refreshed = scoped.refresh_evidence(state.dir.parent, registry.load(state.config()), state, revision, observed=observed)
+        if refreshed is not None and checked.get("input_signature") != scoped.input_signature(state.dir.parent, revision, refreshed):
             raise ValueError("source changed while refreshing evidence; rerun scoped checks")
+        if revision.get("presentation_candidate") and (state.dir.parent/"08_submission/package_review_freeze.json").is_file():
+            from wfcore.authorhandoff import require_current
+            require_current(state.dir.parent)
     revision.update({"status": "complete", "completed_at": _now(), "completion_summary": args.summary.strip()})
     if state.current in {"S24_package_human_review", "S25_submission_audit"}:
         context_id = context_for_items(state.dir.parent).get("context_id")

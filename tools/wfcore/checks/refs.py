@@ -7,7 +7,6 @@ receipt to the current library, and perform a separate live source check at S13.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import zipfile
@@ -38,13 +37,6 @@ TITLE_REFERENCE_COUNT_SUB_RE = re.compile(
     r"\s*:\s*(?:\*\*)?\s*)\d+\b"
 )
 
-
-def _file_sha256(path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _looks_like_date(value: object) -> bool:
@@ -228,18 +220,22 @@ def citekeys_resolve(ctx: Ctx) -> Result:
             ["Cite with pandoc markers: [@author2023] or [@a2023; @b2021]."],
         )
 
-    have_bib = ctx.p(BIB).exists()
-    known = bib_keys(ctx.read(BIB)) if have_bib else set()
+    if allow_unverified:
+        from ..searchproof import citation_errors
+        if ctx.stage.id != "S02_feasibility":
+            return Result(False, "citekeys_resolve", "Discovery-only citations are restricted to feasibility")
+        try:
+            errors = citation_errors(ctx.project, used)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
+            errors = [str(exc)]
+        if errors:
+            return Result(False, "citekeys_resolve", "; ".join(errors[:6]),
+                          ["Retrieve and read the actual PubMed results or register the article if no abstract exists."])
+        return Result(True, "citekeys_resolve",
+                      f"{len(used)} discovery citation(s) matched actual search and readable PubMed records")
+
+    known = bib_keys(ctx.read(BIB)) if ctx.p(BIB).is_file() else set()
     ver = _verified_map(ctx)
-
-    if not have_bib and allow_unverified:
-        return Result(
-            True,
-            "citekeys_resolve",
-            f"{len(used)} citekey(s); refs.bib not built yet (permitted at this stage)",
-            severity="warn",
-        )
-
     unknown = sorted(k for k in used if k not in known)
     unverified = sorted(
         k for k in used
@@ -459,30 +455,20 @@ def pubmed_cache_fresh(ctx: Ctx) -> Result:
             f"{rel} missing - no evidence any literature search was actually run",
             ["Search via: .venv/Scripts/python.exe tools/pubmed/client.py search --query \"...\" (writes the manifest and caches raw payloads)"],
         )
+    from ..searchproof import searches
     try:
-        man = ctx.read_json(rel)
-    except json.JSONDecodeError as exc:
-        return Result(False, "pubmed_cache_fresh", f"{rel} invalid JSON: {exc}")
-    queries = man.get("queries", [])
+        queries = list(searches(ctx.project, rel))
+    except (OSError, ValueError, KeyError, AttributeError, TypeError) as exc:
+        return Result(False, "pubmed_cache_fresh", f"{rel}: {exc}")
     min_q = ctx.spec.get("min_queries", 3)
     min_hits = ctx.spec.get("min_hits", 20)
-
-    uniq_q = {q.get("query", "").strip().lower() for q in queries if q.get("query")}
-    pmids: set[str] = set()
-    missing_cache = []
-    for q in queries:
-        pmids.update(str(x) for x in q.get("ids", []))
-        cf = q.get("cache_file")
-        if cf and not ctx.p(cf).exists():
-            missing_cache.append(cf)
-
+    uniq_q = {q["query"].strip().lower() for q in queries}
+    pmids = {pmid for q in queries for pmid in q["ids"]}
     problems = []
     if len(uniq_q) < min_q:
         problems.append(f"{len(uniq_q)} distinct queries, need >= {min_q}")
     if len(pmids) < min_hits:
         problems.append(f"{len(pmids)} unique records retrieved, need >= {min_hits}")
-    if missing_cache:
-        problems.append(f"{len(missing_cache)} cached payload(s) missing: " + ", ".join(missing_cache[:4]))
     if problems:
         return Result(False, "pubmed_cache_fresh", "; ".join(problems))
     return Result(
@@ -516,69 +502,52 @@ def deepread_complete(ctx: Ctx) -> Result:
     if not sel:
         problems.append("no argument-bearing full text selected; quantity is not a substitute for coverage")
 
-    lib_keys = set()
-    lib_entries = {}
-    if ctx.p(LIB).exists():
-        try:
-            lib_entries = {e.get("citekey"): e for e in ctx.read_json(LIB).get("entries", [])}
-            lib_keys = set(lib_entries)
-        except Exception:  # noqa: BLE001
-            pass
+    from ..packagefreeze import _safe_path
+    try:
+        entries = ctx.read_json(LIB)["entries"]
+        retrievals = ctx.read_json(RETRIEVALS)["retrievals"]
+        if not isinstance(entries, list) or not isinstance(retrievals, list):
+            raise ValueError("expected library entries and registered retrievals")
+        library = {e["citekey"]: e for e in entries}
+        records = {r["citekey"]: r for r in retrievals}
+        if len(library) != len(entries) or len(records) != len(retrievals):
+            raise ValueError("duplicate library or retrieval key")
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return Result(False, "deepread_complete", f"Cannot verify library/full-text registration: {exc}")
 
-    retrievals = {}
-    if ctx.p(RETRIEVALS).exists():
-        try:
-            retrievals = {r.get("citekey"): r for r in
-                          ctx.read_json(RETRIEVALS).get("retrievals", []) if r.get("citekey")}
-        except Exception:  # noqa: BLE001
-            retrievals = {}
-    else:
-        problems.append(f"{RETRIEVALS} missing")
-
+    seen = set()
     for item in sel:
         ck = item.get("citekey", "?")
+        if ck in seen:
+            problems.append(f"{ck}: select each source once and record all supported sections")
+            continue
+        seen.add(ck)
         try:
             _deepread_sections(item)
         except ValueError as exc:
             problems.append(f"{ck}: {exc}")
-        if lib_keys and ck not in lib_keys:
-            problems.append(f"{ck} is not in library.json")
         if not item.get("reason"):
             problems.append(f"{ck}: no selection reason recorded")
-        src = item.get("fulltext")
-        if not src:
-            problems.append(f"{ck}: no full-text source recorded")
-        elif str(src).startswith("http"):
-            problems.append(f"{ck}: link or abstract only; a registered local full text is required")
-        elif not ctx.p(str(src)).exists():
-            problems.append(f"{ck}: full text {src} not on disk")
-        record = retrievals.get(ck)
-        if not record:
+        entry, record = library.get(ck), records.get(ck)
+        if not entry or not entry.get("pmid"):
+            problems.append(f"{ck}: missing library record and PMID")
+        elif not record:
             problems.append(f"{ck}: no retrieval-manifest record")
+        elif (not item.get("fulltext") or record.get("fulltext") != item["fulltext"]
+              or str(item.get("pmid", entry["pmid"])) != str(entry["pmid"])
+              or item.get("access", record.get("access")) != record.get("access")):
+            problems.append(f"{ck}: index and registered article identity, access or file disagree")
         else:
-            if record.get("access") not in {"oa", "authorized", "external"}:
-                problems.append(f"{ck}: access is {record.get('access')!r}, not full-text access")
-            if record.get("access") in {"authorized","external"} and not str(record.get("authorization_note","")).strip():
-                problems.append(f"{ck}: record the actual acquisition basis without inventing OA/licensing rights")
-            if record.get("fulltext") != src:
-                problems.append(f"{ck}: deepread index and retrieval manifest disagree on file")
-            local = ctx.p(str(src)) if src and not str(src).startswith("http") else None
-            if local and local.is_file() and record.get("sha256"):
-                digest = _file_sha256(local)
-                if digest != record.get("sha256"):
-                    problems.append(f"{ck}: registered full text changed after acquisition")
-                if ck in lib_entries:
-                    from pubmed.identity import errors
-                    problems.extend(f"{ck}: {error}" for error in errors(lib_entries[ck], local, record))
-        notes = item.get("notes")
-        if not notes:
-            problems.append(f"{ck}: no notes file")
-        else:
-            np = ctx.p(str(notes))
-            if not np.exists():
-                problems.append(f"{ck}: notes file {notes} missing")
-            elif len(np.read_text(encoding="utf-8", errors="replace").strip()) < 400:
+            problems.extend(f"{ck}: {error}" for error in refproof.registered_fulltext_errors(
+                ctx.project, entry, retrievals=[record]))
+        try:
+            notes, path = _safe_path(ctx.project, item.get("notes", ""))
+            if not notes.startswith("06_refs/deepread/") or path.suffix.lower() != ".md" or not path.is_file():
+                raise ValueError("missing registered reading notes under 06_refs/deepread/")
+            if len(path.read_text(encoding="utf-8").strip()) < 400:
                 problems.append(f"{ck}: notes too thin to have been a real read")
+        except (OSError, ValueError) as exc:
+            problems.append(f"{ck}: {exc}")
     if problems:
         return Result(
             False,

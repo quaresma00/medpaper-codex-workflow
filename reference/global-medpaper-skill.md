@@ -33,6 +33,9 @@ capability is unavailable, preserve the pending review and report the exact miss
 Use the native browser's documented manual handoff for login/human verification. A file
 record of a browser pause cannot itself transfer control of the actual browser.
 
+At S03 show the actual ethics and informed-consent options to the user separately per
+source. Reuse answers while applicable. Resolve anonymity from the selected journal's
+current instructions at every new submission or transfer.
 Full data, authentic citations, source-bound numbers, actual medical readback and rendered
 visual QA remain required. New medical figures default to R. Revise sources and their real
 dependants through a persisted `rework.py` batch, preserving the current review checkpoint.

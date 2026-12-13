@@ -132,6 +132,8 @@ def identities(project: Path) -> list[str]:
                     result.extend([str(author[key]),re.sub(r"^https?://orcid\.org/","",str(author[key]))])
     corresponding = value.get("corresponding", {})
     if isinstance(corresponding, dict): result += [str(corresponding[key]) for key in ("name", "full_name", "email", "phone", "telephone", "tel", "address") if corresponding.get(key)]
+    short_names = {name.strip() for name in result
+                   if re.fullmatch(r"[\u3400-\u9fff\u3040-\u30ff\uac00-\ud7af]{2,3}", name.strip())}
     affiliations=value.get("affiliations", [])
     rows=affiliations.values() if isinstance(affiliations,dict) else affiliations if isinstance(affiliations,list) else []
     for row in rows:
@@ -140,11 +142,13 @@ def identities(project: Path) -> list[str]:
             # Full author-affiliation identities, not generic words such as
             # "medicine", cities or countries that may legitimately occur.
             result += [str(row[key]) for key in ("name","text","affiliation","institution") if row.get(key)]
-    return sorted({name.strip() for name in result if len(name.strip()) >= 4})
+    return sorted(short_names | {name.strip() for name in result if len(name.strip()) >= 4})
 
 
 def blind_problems(path: Path, project: Path, role: str) -> list[str]:
-    if not load(project).get("blinded_main_manuscript") or role in {"title_page", "cover_letter", "coi_forms", "statements"}: return []
+    from .journalrules import blinded
+    target = load(project)
+    if not target or role in {"title_page", "cover_letter", "coi_forms", "statements"} or not blinded(project, target): return []
     import zipfile
     from xml.etree import ElementTree as ET
     parts = []

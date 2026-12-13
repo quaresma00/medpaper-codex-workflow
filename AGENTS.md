@@ -66,8 +66,9 @@ references each own their topic; this policy contains no historical supersession
 - Ordinary retrospective/database mining has no default public registration/OSF step. For a
   systematic review/meta-analysis or genuine prospective interventional trial, assess actual
   current registration requirements at S03 and timing honestly. Ethics/access remain separate.
-  Assess declarations from real source/design/policy evidence and ask only an unresolved material
-  fact. Never invent committee approval, waiver, consent or redistribution rights.
+  At S03 ask the author directly for separate ethics and informed-consent choices per
+  source using study_policy.py --questions. Preserve confirmed answers for S21. Verify
+  data access and redistribution independently. Never invent committee approval, waiver, consent or redistribution rights.
 - Named reporting checklists/forms are considered only after S20 when the selected journal
   explicitly requires one. Do not prepare a generic catalogue.
   Do not draft or insert an AI-use disclosure without the user's explicit request;
@@ -119,7 +120,9 @@ references each own their topic; this policy contains no historical supersession
 - S16 uses display-free narrative materials and a short six-topic outline before prose. Use one
   clean-context first-draft writer when available; then separately verify against real findings.
   Routine edits remain local. Do not feed own results tables/display identifiers to that writer.
-- At submission, derive nonblinded author front matter from author_info.json; separate title-page
+- Resolve author anonymity from the selected journal's current, article-specific instructions.
+  Clear prior decisions on transfer. Resolve unclear guidance before building.
+  At submission, derive nonblinded author front matter from author_info.json; separate title-page
   upload only if explicitly required or blinded. Default to separate images, tables after
   References each on a new page, and final legends. Inline images/tables/captions are independent
   explicit-required-guide exceptions. Number supplements with descriptive Supplemental_File names.

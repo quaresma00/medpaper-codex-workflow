@@ -34,9 +34,31 @@ def canonical(value: str, project: Path) -> str:
     value = spelling(value, "american").replace("\u2212", "-")
     value = re.sub(r"(?<=\d)\s*–\s*(?=[+\-]?\d)", " to ", value)
     value = re.sub(r"(?<=\d)[,\u2009\u202f\u00a0](?=\d{3}(?:\D|$))", "", value)
-    value = re.sub(r"(?<![\w.])0\.(\d+)", r".\1", value)
-    # Formatting/punctuation only. Keep word order, signs, units, identifiers and negation.
-    return " ".join(re.findall(r"[@\w]+(?:[.\-/][\w]+)*|[+\-<>≤≥%]", value.casefold()))
+    # Add a leading zero instead of discarding the decimal point. Preserve unit
+    # case, operators, sign, percentages, exponents and scientific notation.
+    value = re.sub(r"(?<![\w.])\.(?=\d)", "0.", value)
+    return " ".join(re.findall(r"[@\w]+(?:[.\-/][\w]+)*|[^\w\s,;:!?\.]", value))
+
+
+def _comparison_text(value, path):
+    """Ignore paired Markdown emphasis and equivalent unit spacing, never signs."""
+    if path.suffix.lower() == ".md":
+        # Require Markdown boundaries. Keep arithmetic, exponentiation, footnote
+        # markers, unmatched asterisks and actual Office text intact.
+        value = re.sub(r"(?<![\w*\\])(\*{1,3})(?![\s*])([^*\n]+?)(?<!\s)\1(?![\w*])", r"\2", value)
+    if path.suffix.lower() in {".md", ".docx", ".txt"}:
+        value = re.sub(r"(?<![\w.])(\d+(?:\.\d+)?)(?=[fpnumkMGTµμ]?(?:mol|g|L|l|U|IU|m|s|Hz|Pa|Gy|Sv)\b)", r"\1 ", value)
+    return value
+
+
+def _quantities(value):
+    """Protect symbols and adjacent units even when a meaning review is requested."""
+    value = re.sub(r"\b[nN]\s*=\s*(?=\d)", "", value)
+    # A word hyphen may need semantic review but it is not a negative value.
+    value = re.sub(r"(?<=[A-Za-z])-(?=[A-Za-z])", " ", value)
+    values = re.findall(r"(?:[+\-±∓]?\d+(?:\.\d+)?(?:[eE][+\-]?\d+)?)\s*(?:%|‰|(?:[fpnumkMGTµμ]?)(?:mol|g|L|l|U|IU|m|s|Hz|Pa|Gy|Sv)(?:/[^\s,;:()]+)?\b)?|[+\-±∓×÷<>=≤≥≠≈%‰^*/]",value)
+    return [v.strip() for v in values]
+
 
 
 def without_adjacent_duplicates(value):
@@ -98,9 +120,14 @@ def classify(project: Path, revision: dict, *, current=None, reference_problems=
         if old["container"] == content_sha256(path): continue
         if "text" not in old:
             uncertain.append(rel); continue
-        new = text(path)
-        if canonical(old["text"], project) == canonical(new, project): continue
-        if path.suffix.lower() in {".md",".txt"} and canonical(without_adjacent_duplicates(old["text"]),project)==canonical(without_adjacent_duplicates(new),project): continue
+        prior = _comparison_text(old["text"], path)
+        new = _comparison_text(text(path), path)
+        before_text, after_text = canonical(prior, project), canonical(new, project)
+        if before_text == after_text: continue
+        if path.suffix.lower() in {".md",".txt"} and canonical(without_adjacent_duplicates(prior),project)==canonical(without_adjacent_duplicates(new),project): continue
+        if _quantities(before_text) != _quantities(after_text):
+            reasons.append(f"{rel}: quantitative expression, sign, scale or unit changed")
+            continue
         if path.suffix.lower() == ".docx":
             # A digest cannot determine scientific equivalence of rewritten Word text.
             uncertain.append(rel); continue
@@ -115,7 +142,8 @@ def classify(project: Path, revision: dict, *, current=None, reference_problems=
             mapping = {"higher":"UP", "increased":"UP", "elevated":"UP", "lower":"DOWN", "decreased":"DOWN", "reduced":"DOWN", "not":"NEGATION", "no":"NEGATION", "without":"NEGATION"}
             words = re.findall(r"\b(?:higher|increased|elevated|lower|decreased|reduced|not|no|without|causal|causally|prospective|retrospective|randomized|observational)\b", value.casefold())
             return Counter(mapping.get(word, word) for word in words)
-        if nums(old["text"]) != nums(new) or cites(old["text"]) != cites(new) or clinical_qualifiers(old["text"]) != clinical_qualifiers(new):
+        if (nums(prior) != nums(new) or cites(prior) != cites(new)
+                or clinical_qualifiers(prior) != clinical_qualifiers(new)):
             reasons.append(f"{rel}: numerical/citation context, direction, negation or study-design claim changed")
         else: uncertain.append(rel)
     review = revision.get("meaning_review", {})

@@ -158,7 +158,7 @@ def _upload_key(rel):
     return PurePosixPath(rel).relative_to(BUNDLE).as_posix()
 
 
-def delivery_status(project, *, verify_files=True):
+def delivery_status(project, *, verify_files=True, uploads_only=False):
     """Describe file identity and actual write flags independently of workflow review."""
     project = project.resolve()
     context = jc.current(project)
@@ -171,6 +171,12 @@ def delivery_status(project, *, verify_files=True):
                 "requested_file_mode": row.get("mode", "read-only")}
     actual, modes, locks = _observed(project, row)
     expected = _expected_copy(row)
+    if uploads_only:
+        # An editable alternate format is explicitly outside the upload inventory.
+        for key in row.get("auxiliary", {}).keys() - row["files"].keys():
+            expected.pop(key, None)
+            if actual is not None:
+                actual.pop(key, None)
     manifest = project / MANIFEST_REL
     manifest_current = manifest.is_file() and _sha256(manifest) == row.get("manifest_sha256")
     # Manifest identity and copy identity answer different questions. Neither is an audit.
@@ -217,14 +223,31 @@ def deliver(project, mode="editable"):
     record_path = _delivery_record_path(project, context)
     auxiliary = {}
     if old:
-        actual, modes, _ = _observed(project, old)
+        actual, modes, locks = _observed(project, old)
         old_auxiliary = old.get("auxiliary", {})
         current_auxiliary = {key: item for key, item in old_auxiliary.items()
                              if snapshots.get(_upload_key(item["upload"])) == item["upload_sha256"]}
-        if actual != _expected_copy(old):
-            if (len(current_auxiliary) != len(old_auxiliary)
-                    or actual != _expected_copy({"files": snapshots, "auxiliary": current_auxiliary})):
+        previous = _expected_copy(old)
+        if actual != previous:
+            # Every changed upload must match its reconciled managed counterpart.
+            # Other (untouched) uploads may have been legitimately rebuilt as dependants.
+            if actual is None or set(actual) != set(previous) or locks:
                 raise ValueError("The named delivery copy was edited or removed; inspect/reconcile its changes before preparing another copy")
+            for key in previous:
+                if actual[key] in {previous[key], snapshots.get(key)}:
+                    continue
+                # A rebuilt Word can have different ZIP bytes. Never treat an
+                # untouched managed file as proof that an author's edits were adopted.
+                rel = f"{BUNDLE}/{key}"
+                if (key.lower().endswith(".docx") and rel in files
+                        and snapshots[key] != previous[key]):
+                    from .authorrevision import compare
+                    from .buildproof import load as receipts, inputs_current
+                    proof = receipts(project).get(rel,{})
+                    if (proof.get("sha256")==snapshots[key] and inputs_current(proof)
+                            and compare(files[rel],_directory(project,old)/key)["classification"]=="LAYOUT_CANDIDATE"):
+                        continue  # Keep both copies and present the new pages to the author.
+                raise ValueError(f"{key}: inspect/reconcile the actual author edits before another delivery")
         requested = "writable" if mode == "editable" else "read-only"
         if (actual == _expected_copy({"files": snapshots, "auxiliary": old_auxiliary})
                 and old.get("mode", "read-only") == mode and all(v == requested for v in modes.values())):
@@ -260,6 +283,8 @@ def deliver(project, mode="editable"):
         if (_sha256(manifest) != manifest_sha or _file_snapshots(files) != snapshots
                 or jc.current(project)["context_id"] != context["context_id"]):
             raise ValueError("Managed uploads or journal context changed during author delivery")
+        if old and _observed(project,old)[0] != actual:
+            raise ValueError("Author edited the prior copy during delivery; reconcile before publishing")
         staged.rename(destination)
     row = {"schema_version": 2, "context_id": context["context_id"],
            "directory": destination.relative_to(project).as_posix(), "mode": mode,

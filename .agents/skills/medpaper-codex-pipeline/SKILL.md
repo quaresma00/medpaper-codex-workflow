@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.34.0"
+  version: "1.35.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -18,6 +18,9 @@ For drafting read reference/medical-writing.md and actual study sources; do not 
 execution manuals into each writing turn. For a specific operation use AGENTS.md's topic router.
 For revisions use reference/rework-routing.md and a persisted batch; keep the review checkpoint,
 execute affected owner rules in place, and validate true dependants. No full stage replay.
+At S03 show the actual ethics and informed-consent options to the user separately per
+source. Reuse answers while applicable. Resolve anonymity from the selected journal's
+current instructions at every new submission or transfer.
 For S20-S25/transfer use reference/journal-adaptation.md and the exact current context.
 Retain full-data acquisition, genuine PubMed/result provenance, actual visual QA and independent
 review; never fabricate evidence or bypass integrity gates. Scientific approval is exactly

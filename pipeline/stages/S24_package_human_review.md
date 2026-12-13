@@ -19,6 +19,10 @@ freeze. Existing independent P rounds retain their genuine report/closure requir
    correction, renewed scientific review/approval and scoped merge. Word-only layout edits
    must retain visible text. Never overwrite unrelated author edits or fabricate author facts.
    Visible Word text edits must be reconciled to integration sources and legitimately rebuilt.
+   Use `tools/journal.py status` to compare the named copy with managed uploads. If
+   edits exist, inspect and reconcile them first. Reissue with `tools/journal.py deliver`,
+   show the current location, and have the author save and close working files before
+   confirmation. Missing, changed or locked files keep the round open.
 3. Recheck changed files and actual pages; refresh legitimate baselines, portal fields and
    measurements. Close the source revision, then `review_round.py close --scope package`,
    giving `--change <file> <actual reason>` for each changed/removed artifact. Author mode

@@ -4,6 +4,128 @@ from __future__ import annotations
 from .readiness import load
 
 
+def effective_ceilings(requirements):
+    """Resolve two compatible mandatory ceilings without losing either cited clause."""
+    legacy = {"main": "limit", "abstract": "abstract_limit", "references": "reference_limit"}
+    caps = {}
+    for row in requirements.get("guide_rules", []):
+        if not isinstance(row, dict) or row.get("status") != "required" or row.get("superseded_by"):
+            continue
+        check = row.get("check")
+        if not isinstance(check, dict) or check.get("type") != "limit":
+            continue
+        field, value = check.get("field"), check.get("value")
+        if isinstance(field, str) and type(value) is int and value >= 0:
+            caps.setdefault(field, set()).add(value)
+    result = {}
+    for field, values in caps.items():
+        if len(values) < 2:
+            continue
+        settings = requirements.get("limits" if field in legacy else "display_limits", {}).get(field)
+        word = requirements.get("word_count", {})
+        if isinstance(settings, dict):
+            if settings.get("status") != "required" or settings.get("basis", "explicit") != "explicit" or settings.get("estimated"):
+                continue
+            configured = settings.get("value")
+        else:
+            configured = word.get(legacy.get(field))
+        # Never invent a cap or silently replace an unrelated configuration.
+        if type(configured) is not int or configured not in values:
+            continue
+        result[field] = min(values)
+        if isinstance(settings, dict):
+            settings["value"] = result[field]
+        if field in legacy and word.get(legacy[field]) in values:
+            word[legacy[field]] = result[field]
+    return result
+
+
+def blinded(project, target, *, context=None):
+    """Resolve manuscript identity only from the chosen journal's current instructions."""
+    from . import journalcontext as jc
+    from .state import State, version_tuple
+    from .guides import normalize
+    from .packagefreeze import _safe_path, _sha256
+    mirror = target.get("blinded_main_manuscript")
+    if "blinded_main_manuscript" in target and type(mirror) is not bool:
+        raise ValueError("The legacy blinding flag must be boolean")
+    req = load(project, jc.REQUIREMENTS) if (project / jc.REQUIREMENTS).is_file() else {}
+    rows = [r for r in req.get("guide_rules", []) if isinstance(r, dict) and r.get("topic") == "blinding" and not r.get("superseded_by")
+            and r.get("status") not in {"unspecified", "not_applicable"}]
+    state = State(project)
+    record = state.load().data if state.exists() else {}
+    modern = version_tuple(str(record.get("engine_pin", record.get("pipeline_version", "0")))) >= (1, 35, 0)
+    if not rows and "blinding" not in req and not modern:
+        return bool(mirror)  # pre-1.35 unsourced legacy layouts never override a current clause
+    if not rows:
+        raise ValueError("Blinding unresolved. Check the selected journal's official peer-review policy and cite its manuscript instructions before building.")
+    context = context or jc.current(project)
+    if (context.get("identity") != jc.identity(target) or req.get("journal_context_id") not in {None, context["context_id"]}
+            or req.get("article_type") != target.get("article_type")):
+        raise ValueError("Blinding evidence is from another journal, attempt or article type")
+    if any(r.get("superseded_by") or r.get("resolves") for r in req.get("guide_rules", []) if isinstance(r, dict)):
+        from .journalportal import supersession_problems
+        issues = supersession_problems(project, context, req["guide_rules"])
+        if issues:
+            raise ValueError("; ".join(issues))
+    raw = req.get("blinding")
+    if isinstance(raw, dict):
+        raw = raw.get("mode", raw.get("blinded_main_manuscript"))
+    if isinstance(raw, str):
+        value = raw.casefold().strip().replace(" ", "_").replace("-", "_")
+        if value in {"double_blind", "double_anonymous", "double_anonymized", "double_anonymised", "anonymous", "blinded", "双盲"}:
+            raw = True
+        elif value in {"single_blind", "single_anonymous", "single_anonymized", "single_anonymised", "non_blind", "nonblinded", "unblinded", "open", "单盲", "开放"}:
+            raw = False
+    if "blinding" in req and type(raw) is not bool:
+        raise ValueError("Resolve blinding explicitly from the current journal's peer-review policy")
+    decisions = set()
+    for row in rows:
+        if row.get("status") != "required":
+            continue
+        source = context["sources"].get(row.get("source_id"), {})
+        check = row.get("check", {})
+        if source.get("context_id") != context["context_id"]:
+            raise ValueError("Missing or stale current-journal blinding instructions")
+        text = _safe_path(project, source["text"])[1]
+        quote = normalize(row.get("quote", ""))
+        if (not text.is_file() or _sha256(text) != source["text_sha256"] or len(quote) < 15
+                or quote.casefold() not in normalize(text.read_text(encoding="utf-8")).casefold()
+                or len(str(row.get("locator", "")).strip()) < 3):
+            raise ValueError("Cite the actual current blinding clause with its location")
+        if "manuscript" not in check.get("roles", []):
+            continue
+        if check.get("type") == "profile" and check.get("field") == "blinded_main_manuscript":
+            choice = check.get("value")
+        elif check.get("type") == "manual":
+            choice = raw
+        else:
+            continue
+        if type(choice) is not bool:
+            raise ValueError("A manuscript blinding rule needs an explicit guide-based decision")
+        import re
+        for clause in re.split(r"[.!?;。！？；\n]", quote.casefold()):
+            if re.search(r"\b(?:optional|choose|either|may opt|can select)\b", clause):
+                continue
+            if not choice and re.search(r"\b(?:must remove|do not include|must not include|omit)\b.{0,36}\bnames?\b.{0,60}\bmanuscript\b", clause):
+                raise ValueError("Blinding decision conflicts with the cited manuscript anonymity requirement")
+            for match in re.finditer(r"\b(single|double)[\s‐‑–-]+(?:blind(?:ed)?|anonym\w*)\b|单盲|双盲",clause):
+                if re.search(r"\b(?:not|no longer|never)\b.{0,24}$|(?:不采用|非)$",clause[:match.start()]):
+                    continue
+                if re.match(r".{0,20}\b(?:is not|is no longer)\b",clause[match.end():]):
+                    continue
+                double = match.group(1)=="double" or match.group()=="双盲"
+                if double != choice:
+                    raise ValueError("Blinding decision conflicts with the cited journal policy")
+        decisions.add(choice)
+    if len(decisions) != 1:
+        raise ValueError("Missing or conflicting blinding instructions for this manuscript. Resolve the actual journal policy before building.")
+    choice = decisions.pop()
+    if any(value is not None and value != choice for value in (raw, mirror)):
+        raise ValueError("Blinding settings conflict with current journal instructions. Remove stale author-visibility settings.")
+    return choice
+
+
 def limits(project):
     requirements = load(project,"08_submission/submission_requirements.json")
     article = requirements.get("article_type")

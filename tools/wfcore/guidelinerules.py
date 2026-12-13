@@ -28,11 +28,16 @@ def config_value(project, check):
         return load(project,"08_submission/docx_style.json").get(field)
     if kind=="profile":
         if field not in PROFILE: raise ValueError("Unsupported automatic profile field; use manual inspection")
+        if field == "blinded_main_manuscript":
+            from .journalrules import blinded
+            return blinded(project, load(project, jc.TARGET))
         return load(project,jc.TARGET).get(field)
     if kind=="context": return jc.current(project)["identity"].get(field)
     if kind=="uploads": return load(project,jc.REQUIREMENTS).get("required_upload_roles")
     if kind=="limit":
+        from .journalrules import effective_ceilings
         req=load(project,jc.REQUIREMENTS)
+        effective_ceilings(req)
         if field in {"main", "abstract", "references"}:
             legacy={"main":"limit","abstract":"abstract_limit","references":"reference_limit"}
             return req.get("limits",{}).get(field,{}).get("value",req.get("word_count",{}).get(legacy[field]))
@@ -48,6 +53,12 @@ def validate(project, context):
     if not isinstance(rows,list) or not rows: return failures+["guide_rules must cover the current official guide topics"]
     from .journalportal import supersession_problems
     failures+=supersession_problems(project,context,rows)
+    from .journalrules import blinded, effective_ceilings
+    ceilings = effective_ceilings(req)
+    try:
+        blinded(project, load(project, jc.TARGET), context=context)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        failures.append(str(exc))
     seen=set();topics=set();source_texts={}
     for row in rows:
         if not isinstance(row,dict):
@@ -73,7 +84,10 @@ def validate(project, context):
             check=row["check"];kind=check.get("type")
             if kind not in METHODS: raise ValueError("choose a supported actual-output check or manual inspection")
             if kind in {"style","profile","limit","uploads","context"}:
-                if "value" not in check or config_value(project,check)!=check["value"]: raise ValueError("the actual configuration does not implement this guide rule's value")
+                expected = check.get("value")
+                if kind == "limit" and row["status"] == "required":
+                    expected = ceilings.get(check.get("field"), expected)
+                if "value" not in check or config_value(project,check)!=expected: raise ValueError("the actual configuration does not implement this guide rule's value")
             if kind=="context" and check.get("field") not in {"journal","issn","article_type","submission_stage"}:
                 raise ValueError("Unknown context field")
             if kind=="figure" and (not isinstance(check.get("formats"),list) or not check["formats"] or

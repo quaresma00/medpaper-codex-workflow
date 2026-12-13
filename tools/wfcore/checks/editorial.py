@@ -49,17 +49,16 @@ def journal_profile_valid(ctx: Ctx) -> Result:
 @check("display_numbering_consistent")
 def display_numbering_consistent(ctx: Ctx) -> Result:
     plan = ctx.read_json("01_protocol/artifact_plan.json")
-    text = "\n".join(ctx.read(rel) for rel in ctx.spec.get("paths", ["07_manuscript/full_manuscript.md"]) if ctx.p(rel).is_file())
-    text = re.split(r"(?mi)^#\s+(?:References|Figure legends)\s*$", text)[0]
-    pattern = re.compile(r"\b(Figure|Fig\.?|Table)\s+(S?\d+)([A-Z])?\b", re.I)
-    calls = list(pattern.finditer(text)); problems = []
-    for kind, supplementary in (("figure", False), ("figure", True), ("table", False), ("table", True)):
-        first = []
-        for match in calls:
-            if match[1].casefold().startswith(kind[:3]) and match[2].upper().startswith("S") == supplementary:
-                number = int(match[2].lstrip("Ss"))
-                if number not in first: first.append(number)
-        if first != sorted(first): problems.append(f"{'supplementary ' if supplementary else ''}{kind}s not in first-citation order: {first}")
+    from ..displayrefs import callouts, panel_callout_problems
+    paths = ctx.spec.get("paths", ["07_manuscript/full_manuscript.md"])
+    calls = [call for rel in paths if ctx.p(rel).is_file() for call in callouts(ctx.read(rel))]
+    problems = panel_callout_problems(plan, calls, coverage=True)
+    for kind in ("Figure", "Table"):
+        for supplementary in (False, True):
+            first = list(dict.fromkeys(int(label.lstrip("S")) for name, label, _ in calls
+                                       if name == kind and label.startswith("S") == supplementary))
+            if first != sorted(first):
+                problems.append(f"{'supplementary ' if supplementary else ''}{kind}s not in first-citation order: {first}")
     for group in ("main_tables", "supp_tables"):
         for entry in plan.get(group, []):
             path = ctx.p(entry["file"])
@@ -76,14 +75,5 @@ def display_numbering_consistent(ctx: Ctx) -> Result:
                 matching = [title for title in titles if re.match(re.escape(entry["id"]) + r"[.:\s]", title)]
                 if candidates and (len(matching) != 1 or not any(value == matching[0] for value in candidates)):
                     problems.append(f"{entry['id']}: caption differs from the actual workbook title")
-    for group in ("main_figures", "supp_figures"):
-        for entry in plan.get(group, []):
-            figure_calls = [match for match in calls if match[1].casefold().startswith("fig") and f"Figure {match[2].upper()}" == entry["id"]]
-            panels = entry.get("panels", [])
-            if isinstance(panels, list):
-                expected = {str(panel.get("label", "") if isinstance(panel, dict) else panel).strip("() ").upper() for panel in panels}
-                expected = {label for label in expected if re.fullmatch("[A-Z]", label)}
-                observed = {match[3].upper() for match in figure_calls if match[3]}
-                if observed and expected and not any(not match[3] for match in figure_calls) and not expected <= observed:
-                    problems.append(f"{entry['id']}: missing panel callouts {', '.join(sorted(expected-observed))}")
+
     return Result(not problems, "display_numbering_consistent", "; ".join(problems) or "first-citation numbering, declared panels and actual table titles agree")

@@ -46,7 +46,9 @@ small local receipts; existing original payloads may stay in the registered sour
    - exact locator/query/release and timezone-aware retrieval time;
    - `source_total_expected`, `records_requested`, and `records_received`;
    - machine-countable total evidence and received-payload evidence;
-   - pagination applicability, pages received, terminal-page status, and empty final cursor;
+   - one actual payload per page, source-exposed terminal/cursor or page-number fields,
+     and the true record key (composite as needed) from `reference/data-acquisition-integrity.md`.
+     Never count the same page twice or substitute a total receipt for returned records.
    - `complete: true` and `truncation_applied: false`.
 
    `requested_scope` is always `full_protocol_defined_universe`: this means the whole set
@@ -85,7 +87,9 @@ small local receipts; existing original payloads may stay in the registered sour
    Run `data_manifest.py audit-joins` to calculate actual rows, unique units and input units
    absent from output, then verify. Do not type a few agreeing counts or call every unmatched
    record a clinical exclusion. Read the complex-join section in the acquisition reference.
-   Simple one-record-per-analysis-row data keep the existing count reconciliation only.
+   For one-record-per-analysis-row data also name the actual final table in
+   `analysis_dataset.output` (path plus sheet, pointer or import options if applicable).
+   S05 will use it to trace records back to their source. Preserve a stable key or row link.
 7. Run the standalone verifier, then delete scratch files from `project/temp/`:
 ```powershell
 .\.venv\Scripts\python.exe tools\data_manifest.py verify

@@ -30,7 +30,7 @@ STAGE_ALIASES = {
     "S20_package": "S17_assemble",
 }
 NON_OVERRIDABLE_GATES = {
-    "data_acquisition_complete",
+    "data_acquisition_complete", "pubmed_cache_fresh", "deepread_complete", "deepread_cited",
     "reference_provenance",
     "refs_library",
     "bib_ris_match_library",

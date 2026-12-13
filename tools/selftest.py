@@ -447,7 +447,7 @@ def run_data_proof(proj: Path) -> None:
             "complete": True,
             "truncation_applied": False,
             "pagination": {
-                "applicable": True, "pages_expected": 2, "pages_received": 2,
+                "applicable": True, "pages_expected": 1, "pages_received": 1,
                 "terminal_reached": True, "next_cursor_at_end": None,
             },
         }],
@@ -459,6 +459,11 @@ def run_data_proof(proj: Path) -> None:
     }
 
     def synchronize() -> None:
+        page = raw / "page.json"
+        page.write_text(json.dumps({"page":1, "pages":1,
+                                    "payload_sha256":dataproof.file_sha256(data_path)}), encoding="utf-8")
+        source = manifest["sources"][0]
+        source["received_count_evidence"][0]["page_receipt"] = "02_data/raw/page.json"
         current_raw = dataproof.inventory(scoped, "02_data/raw")
         manifest["raw_files"] = current_raw
         manifest["acquisition_files"] = dataproof.inventory(scoped, "02_data/acquisition")
@@ -2416,7 +2421,11 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_author_details_134.py","single-source author details and evidence-backed title page statements"),
+        for script,label in (("test_data_135.py","actual page and sampled record identity"),
+                             ("test_journal_135.py","guide-bound anonymity, compatible limits and paired inline artwork"),
+                             ("test_evidence_135.py","retrieved feasibility sources, section-specific reading and panel coverage"),
+                             ("test_workflow_135.py","clinical meaning, explicit declarations, delivery, recovery and scoped reuse"),
+                             ("test_author_details_134.py","single-source author details and evidence-backed title page statements"),
                              ("test_figure_uploads_134.py","split legend inventories and actual image-to-caption matching in Word"),
                              ("test_word_flow_134.py","journal table pagination, separate legends and section orientation"),
                              ("test_numeric_scope_134.py","chapter and sentence-aware source claims with true grouped numbers"),

@@ -4,6 +4,12 @@ Audit a reporting checklist only if the chosen journal explicitly requires that 
 Do not introduce a new generic catalogue or an OSF-registration demand for an ordinary
 mining/retrospective study. Actual study-specific mandatory requirements still apply.
 
+Check the current author copy against the upload list before auditing. If it changed
+after confirmation, inspect the changes and reconcile the affected sources first. For
+a presentation-only correction use the sealed S25 revision scope and S23 builds in
+place. Refresh affected pages and evidence. Return to S24 for renewed approval only
+when required, and to S19 for changed science. Do not repeat unaffected analyses.
+
 ## Purpose
 Give the exact package approved by the user one final fresh reading immediately before
 submission. The same independent reviewer must judge it from three complementary positions:

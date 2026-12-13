@@ -170,6 +170,17 @@ Declare exact first-citation prose anchors (`anchor` for inline images/tables; `
 for inline captions) in the journal plan/table spec. Never rewrite frozen science to position
 an upload. Check actual output placement in the same final visual pass.
 
+Resolve anonymity before building, including after transfer. Use the current journal's
+instructions for the actual article type and review stage. If unclear, check the official
+peer-review page and the observed portal. Keep the decision pending while unresolved.
+Record `blinding` in `submission_requirements.json` (e.g. `double_blind` or `single_blind`)
+and a required `guide_rules` entry with topic `blinding`, current `source_id`, exact `quote`,
+`locator` and `check`. Use `{"type":"profile","field":"blinded_main_manuscript","value":true,"roles":["manuscript"]}`
+for an anonymous manuscript (false for identified), or a manual manuscript rule with
+the explicit mode. Any optional target flag must agree. Preserve both clauses for
+resolved guide/portal differences. If both ceilings apply to the same measured field,
+satisfy the stricter limit without dropping either source.
+
 The nonblinded main manuscript begins with selected title, ordered authors, affiliations,
 corresponding-author contact and supplied actual ORCIDs from `00_input/author_info.json`.
 Do not fabricate absent ORCIDs. The builder derives this front matter and any explicitly

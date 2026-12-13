@@ -1,5 +1,8 @@
 # S15 - Read argument-bearing full texts before Introduction and Discussion
 
+Verify the registered article's own identity, file hash and readable body before
+taking notes. An abstract alone cannot stand in for the selected full text.
+
 Registration also checks the acquired article's own identity. Do not accept a DOI found
 in a bibliography as proof. For PDF/title-only cases, inspect the actual first page and
 get explicit reader confirmation; `fulltext.py confirm --citekey KEY --confirmed-by NAME

@@ -1,4 +1,6 @@
-"""Evidence-first declarations: infer applicability, never an institutional decision."""
+"""Source-specific author choices for ethics and consent, independent access evidence."""
+import hashlib
+import json
 from pathlib import Path
 from .readiness import load, atomic_json
 from .packagefreeze import _safe_path, _sha256
@@ -7,9 +9,37 @@ CONTEXT = "01_protocol/idea.json"
 REPORT = "01_protocol/governance.json"
 
 
-def assess(project: Path) -> dict:
+OPTIONS = {
+    "ethics": {"approved":"已获伦理审批", "exempt":"已由机构正式认定豁免",
+               "not_required":"本次使用无需另行伦理审查", "pending":"尚未获批或正在申请", "unsure":"尚不确定"},
+    "consent": {"obtained":"已取得研究参与知情同意", "waived":"已获正式知情同意豁免",
+                "not_required":"本次使用无需另行取得知情同意", "pending":"需要但尚未取得", "unsure":"尚不确定"},
+}
+STATEMENTS = {
+    "ethics": {"approved":"The study received ethics approval.",
+               "exempt":"The responsible institution determined that the study was exempt from ethics review.",
+               "not_required":"No additional ethics review was required for this use of the data."},
+    "consent": {"obtained":"Informed consent to participate was obtained.",
+                "waived":"The requirement for informed consent to participate was formally waived.",
+                "not_required":"No additional informed consent was required for this use of the data."},
+}
+
+
+def _key(idea, row):
+    ctx = idea["research_context"]
+    basis = [idea.get("design"), ctx.get("jurisdiction"), ctx.get("vulnerable_groups"),
+             {k:row.get(k) for k in ("name","type","identifiability","access","third_party","version","population")}]
+    return hashlib.sha256(json.dumps(basis,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+
+def assess(project: Path, answers=None) -> dict:
     idea = load(project, CONTEXT); context = idea.get("research_context", {})
-    questions, sources, availability = [], [], []
+    questions, sources, availability, prompts = [], [], [], []
+    old = load(project,REPORT) if (project/REPORT).is_file() else {}
+    known = {r.get("key"):r.get("confirmed",{}) for r in old.get("sources",[]) if r.get("key")}
+    updates = {} if answers is None else answers
+    if not isinstance(updates,dict): raise ValueError("Use the source keys returned by --questions")
+    seen = set()
     if not idea.get("design"): questions.append("design: state the actual study design")
     if not context.get("jurisdiction"): questions.append("jurisdiction: identify the applicable location/institution policy, not a default US rule")
     if type(context.get("vulnerable_groups")) is not bool: questions.append("vulnerable_groups: establish whether vulnerable participants are involved")
@@ -31,52 +61,80 @@ def assess(project: Path) -> dict:
                     raise ValueError("source/excerpt/hash/date missing or changed")
                 valid.append(record)
             except (OSError, ValueError) as exc: problems.append(f"{name}: policy evidence {exc}")
-        # Public/deidentified is NOT, by itself, evidence of exemption or a consent waiver.
-        ethics = row.get("ethics_applicability")
-        consent = row.get("consent_applicability")
-        public_secondary = (row.get("type") == "public_database" and row.get("identifiability") == "anonymous"
-                            and not context.get("vulnerable_groups")
-                            and not any(word in str(idea.get("design","")).casefold() for word in ("prospective","intervention","前瞻","干预")))
-        if not valid: problems.append(f"{name}: retrieve applicable official access/ethics/consent policy")
-        if ethics not in {"institutional_review", "not_required_by_applicable_policy"}: problems.append(f"{name}.ethics_applicability: resolve from applicable policy")
-        if consent not in {"required", "not_required_by_applicable_policy", "documented_waiver"}: problems.append(f"{name}.consent_applicability: resolve from applicable policy")
-        if ethics == "not_required_by_applicable_policy" and (not row.get("applicability_reason") or
-                (not public_secondary and not any(r.get("kind")=="institutional" for r in valid))):
-            problems.append(f"{name}: nonpublic/identifiable/vulnerable/biospecimen research needs documented institutional determination, not AI exemption")
-        institutional = row.get("institutional_evidence")
-        if ethics == "institutional_review" or consent in {"required", "documented_waiver"}:
-            if not institutional or not any(r.get("kind") == "institutional" for r in valid):
-                problems.append(f"{name}: only missing actual approval/consent/waiver documentation needs author confirmation")
-            elif str(institutional) not in "\n".join(r["excerpt"] for r in valid if r.get("kind")=="institutional"):
-                problems.append(f"{name}: institutional statement must be present in the documented institutional evidence")
+        if not valid:
+            problems.append(f"{name}: verify the actual access and redistribution conditions")
+        key = _key(idea,row)
+        if key in seen or any(r["name"]==name for r in sources):
+            problems.append(f"{name}: give distinct data sources distinct names")
+        seen.add(key)
+        patch = updates.get(key,{})
+        if not isinstance(patch,dict) or set(patch)-OPTIONS.keys():
+            raise ValueError(f"{name}: keep ethics and consent decisions separate")
+        confirmed = dict(known.get(key,{}))
+        for field, options in OPTIONS.items():
+            if field in patch:
+                choice=patch[field]
+                if not isinstance(choice,str) or choice not in options:
+                    raise ValueError(f"{name}: choose an actual {field} option")
+                confirmed[field]=choice
+            if confirmed.get(field) not in STATEMENTS[field]:
+                question = "伦理审查的实际情况是？" if field=="ethics" else "研究参与知情同意的实际情况是？"
+                prompts.append({"source":name,"key":key,"field":field,"title":f"{name} · {question}",
+                                "options":options,"previous":confirmed.get(field)})
+                problems.append(f"{name}: {field} requires an explicit resolved author choice")
         redistribution = row.get("redistribution")
         if redistribution == "permitted" and row.get("identifiability") == "anonymous" and valid:
             statement = f"{name}: available from {row.get('access')}; redistribution only within the documented licence."
-        elif redistribution in {"prohibited", "restricted"}:
+        elif redistribution == "restricted" and valid:
+            statement = f"{name}: access is through {row.get('access')} and redistribution is subject to the data provider's restrictions."
+        elif redistribution == "prohibited":
             statement = f"{name}: obtained via {row.get('access')}; underlying records cannot be redistributed by the authors."
-        else: statement = f"{name}: availability terms remain unresolved; no promise of sharing or reasonable-request access is made."
-        availability.append(statement); questions.extend(problems)
-        sources.append({"name":name,"ethics":ethics,"consent":consent,"basis":valid,
-                        "institutional_evidence":institutional,"rationale":row.get("applicability_reason")})
-    return {"context_sha256":_sha256(project/CONTEXT),"sources":sources,
+        elif redistribution == "permitted" and valid and row.get("access"):
+            statement = f"{name}: access is through {row['access']}, subject to the applicable terms."
+        else:
+            problems.append(f"{name}: resolve access and redistribution rights before declaring availability")
+            statement = ""
+        if statement and row.get("access"): availability.append(statement)
+        questions.extend(problems)
+        sources.append({"name":name,"key":key,"confirmed":confirmed,"basis":valid})
+    if updates.keys()-seen: raise ValueError("Source or design changed; request the current choices")
+    return {"context_sha256":_sha256(project/CONTEXT),"sources":sources,"questions":prompts,
             "data_availability":" ".join(availability),"unresolved":questions,
-            "meaning":"Applicability assessment; not an IRB decision, approval, exemption or consent waiver"}
+            "meaning":"User-confirmed study facts, not independent institutional verification"}
 
 
-def save(project: Path):
-    result = assess(project); atomic_json(project/REPORT,result); return result
+def save(project: Path, answers=None):
+    result=assess(project,answers)
+    if not (project/REPORT).is_file() or load(project,REPORT)!=result:
+        atomic_json(project/REPORT,result)
+    return result
 
 
 def declarations(project: Path) -> dict:
     result=assess(project)
     if result["unresolved"]: raise ValueError("; ".join(result["unresolved"]))
-    ethics=[]; consent=[]
-    for row in result["sources"]:
-        name=row["name"]
-        if row["ethics"]=="not_required_by_applicable_policy":
-            ethics.append(f"For {name}, additional review was not required under the applicable documented policy. {row['rationale']}")
-        else: ethics.append(f"{name}: {row['institutional_evidence']}")
-        if row["consent"]=="not_required_by_applicable_policy":
-            consent.append(f"For {name}, consent for this use was not required under the applicable documented policy. {row['rationale']}")
-        else: consent.append(f"{name}: {row['institutional_evidence']}")
-    return {"ethics_approval":" ".join(ethics),"informed_consent":" ".join(consent),"data_availability":result["data_availability"]}
+    def statement(field):
+        texts=[STATEMENTS[field][r["confirmed"][field]] for r in result["sources"]]
+        if len(set(texts))==1: return texts[0]
+        return " ".join(f"{r['name']}: {text}" for r,text in zip(result["sources"],texts))
+    return {"ethics_approval":statement("ethics"),"informed_consent":statement("consent"),
+            "data_availability":result["data_availability"]}
+
+
+def author_declarations(project, facts):
+    """Preserve author details and reject recognizable stale decisions before S21."""
+    derived = declarations(project)
+    merged = dict(facts)
+    for key, statement in derived.items():
+        choice = {"ethics_approval":"ethics", "informed_consent":"consent"}.get(key)
+        names = (key, "consent_to_participate") if key == "informed_consent" else (key,)
+        values = [str(facts[k]).strip() for k in names if facts.get(k) and str(facts[k]).strip()]
+        if not values:
+            merged[key] = statement
+        elif choice:
+            for value in values:
+                if value != statement and value in STATEMENTS[choice].values():
+                    raise ValueError(f"Reconcile existing {key} with the author's current decision")
+        # Committee names, dates and approval numbers belong to the author. Review
+        # free text against the actual choices, never overwrite it with stock wording.
+    return merged
