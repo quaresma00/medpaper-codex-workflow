@@ -40,7 +40,7 @@ def supersession_problems(project, context, rows):
                 replacement.get("status")!="required" or row.get("status")!="required" or
                 replacement.get("resolves")!=row.get("id") or replacement.get("superseded_by") or
                 row.get("topic")!=replacement.get("topic") or _slot(row)!=_slot(replacement) or
-                _slot(row)[0] not in {"style","profile","limit","uploads","figure","manual"} or
+                _slot(row)[0] not in {"style","profile","limit","uploads","figure","manual","declaration"} or
                 len(str(row.get("conflict_reason","")).strip())<40):
             errors.append(f"{row.get('id')}: portal conflict needs two current required clauses, the same field/roles, reciprocal links and a substantive resolution")
         elif (_slot(row)[0]=="limit" and type(row.get("check",{}).get("value")) is int and

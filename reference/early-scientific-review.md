@@ -20,6 +20,12 @@ is the designated report under `.wf/review_inbox/`. If it cannot write, persist 
 returned report verbatim there. A reviewer identity in JSON records real delegation; it cannot
 prove a tool call or replace actual independence. Never invent a successful review.
 
+For starts returning `reader_task`, open the main displays first and then the remaining
+frozen inputs as described under “One independent reader, two perspectives” in
+`reference/medical-reader-presentation.md`. Include the specified `reader_first` and
+applicable `plan_challenge` in the same review JSON. Use the existing findings inventory
+for misleading labels, hidden denominators or substantive omissions.
+
 New records name their dependency contract in `input_schema`. When approved result sources
 and bundled producer receipts declare complete provenance, the handoff follows those results,
 their actual producer scripts, declared helpers/configuration and upstream results. Unused

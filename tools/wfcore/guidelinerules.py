@@ -15,7 +15,7 @@ STATUSES = {"required", "recommended", "allowed", "unspecified", "not_applicable
 STYLE = {"font_family", "body_font_pt", "title_font_pt", "section_heading_font_pt", "subsection_heading_font_pt",
          "line_spacing", "paragraph_spacing_after_pt", "margins_in", "paper_size", "all_text_black", "external_hyperlinks"}
 PROFILE = {"keywords", "main_text_headings", "line_numbers", "blinded_main_manuscript", "submission_layout"}
-METHODS = {"style", "profile", "limit", "uploads", "figure", "csl", "template", "manual", "context"}
+METHODS = {"style", "profile", "limit", "uploads", "figure", "csl", "template", "manual", "context", "declaration"}
 
 
 def rules(project): return load(project,jc.REQUIREMENTS).get("guide_rules",[])
@@ -107,6 +107,11 @@ def validate(project, context):
                     raise ValueError("selected CSL/template must be captured for this context")
         except (OSError,ValueError,KeyError,TypeError) as exc: failures.append(f"{row.get('id','rule')}: {exc}")
     if TOPICS-topics: failures.append("Guide topics unassessed: "+", ".join(sorted(TOPICS-topics)))
+    from .declarations import validate as validate_declarations
+    try:
+        failures += validate_declarations(project, context, req, source_texts)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        failures.append(f"Declaration evidence: {exc}")
     from .submissionlayout import enabled,policy
     if enabled(project):
         try: policy(project)
@@ -171,6 +176,9 @@ def measure(project, reviews):
         try:
             if row.get("superseded_by"): pass
             elif status in {"unspecified","not_applicable"}: pass
+            elif kind=="declaration":
+                from .declarations import final
+                final(project, row, cache)
             elif kind=="context":
                 if config_value(project,row["check"])!=row["check"]["value"]: defects.append("current context value differs")
             elif kind=="limit":
@@ -242,9 +250,12 @@ def measure(project, reviews):
                 if not render.is_file() or _sha256(render)!=review.get("render_sha256"): raise ValueError("reviewed render changed")
             else: raise ValueError("unimplemented rule verification cannot pass")
         except (OSError,ValueError,KeyError,TypeError) as exc: defects.append(str(exc))
+        pending = (kind == "declaration" and status == "required" and not row.get("superseded_by")
+                   and row["check"]["at"] in {"author","portal"})
         result.append({"rule_id":row["id"],"source_id":row["source_id"],"file":"guide:"+row["id"],
-                       "status":"FAIL" if defects and status=="required" else "WARN" if defects else "PASS",
+                       "status":"FAIL" if defects and status=="required" else "WARN" if defects else "PENDING" if pending else "PASS",
                        "checks":(f"guide clause superseded by observed required portal rule {row['superseded_by']}" if row.get("superseded_by") else
-                                 f"current official {context['sources'][row['source_id']].get('source_kind','guide')} {row['topic']} ({status}); {kind or 'no explicit constraint'}"),
+                                 f"current official {context['sources'][row['source_id']].get('source_kind','guide')} {row['topic']} ({status}); {kind or 'no explicit constraint'}")
+                                 + (f" {row['check']['field']} / {row['check'].get('at','assessed')}" if kind == "declaration" else ""),
                        "defects":defects})
     return result

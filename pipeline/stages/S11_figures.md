@@ -19,6 +19,13 @@ No figure, composite or panel subtitles. Before the first render, edit the actua
 sources into concise medical wording; keep explanatory paragraphs and interpretation out
 of the image. Use `figure-standards.md`'s text policy, including the necessary-label exceptions.
 
+At print width read each main image with only its legend. Record what can actually
+be concluded in its own `reader_explanation`. Check each filter label against the executed
+condition, including which subgroup changes. When the main message is a contrast, readers
+should not have to subtract bars or retrieve a second denominator elsewhere to find it.
+Distinguish primary and supporting analyses by emphasis. If essential estimates and intervals
+would crowd a panel, simplify its task or move supporting details to a table or supplement.
+
 ## Procedure
 Follow the project-specific S07 display plan based on actual recent comparable papers.
 The clinical question, endpoint, measure and uncertainty determine the graph and layout;

@@ -1,5 +1,10 @@
 # S20 - Choose a legitimate current SCIE journal and isolate its adaptation
 
+Read title-page, authorship, ethics, consent, funding, disclosure, data/code and linked
+publication policies for this article. Run `tools/journal.py declarations` after capture.
+Decide each source/field and every required placement with the real clauses before seal.
+Record actual word-count scope or ambiguity. Use the same process on transfer.
+
 Use `reference/journal-adaptation.md` for this stage and later journal switches. After the
 user chooses the target, begin its exact journal/article/initial-or-revision context, capture
 complete official sources, map atomic clauses in existing requirements, seal and then
@@ -31,9 +36,7 @@ policy in `reference/journal-adaptation.md`; do not infer placement from permiss
 
 ## Full procedure, read once when needed
 `reference/stage_details/S20_journal.md` (`tools/wf.py card S20_journal --details`).
-On first execution read the applicable detailed procedure; later local corrections reuse
-already-read guidance and go directly to affected owner rules. After compaction use
-`tools/wf.py handoff`, then retrieve only missing context. The actual gates remain unchanged.
+Read once. Resume with `wf handoff` and reuse guidance for scoped changes.
 
 ## Outputs
 Before closing, read `reference/project-benchmarking.md`, read same-journal close full texts
@@ -52,6 +55,5 @@ unstated. Apply those caps to the derived plan at S22 before Word production, no
 - `08_submission/integration/journal_workspace.json`
 
 ## Close
-Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
-Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
-Review stages still require the real author statement; generic continuation is not approval.
+Run `tools/wf.py advance --note "<actual work>"` for gates. Diagnose with `wf check`.
+Continue until explicit author input is required.

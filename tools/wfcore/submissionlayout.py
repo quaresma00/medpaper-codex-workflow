@@ -94,12 +94,24 @@ def statements_source(project, role, settings):
     return None
 
 
+def declaration_key(key):
+    return "informed_consent" if key == "consent_to_participate" else key
+
+
 def _declaration_labels(key, label):
     aliases = {"conflicts": ["Conflicts of interest", "Conflict of interest", "Competing interests"],
+               "informed_consent": ["Consent to participate", "Informed consent"],
                "ethics_approval": ["Ethical approval", "Ethics statement", "Ethics"],
                "funding": ["Funding sources", "Funding statement", "Financial support"],
                "acknowledgements": ["Acknowledgments"], "data_availability": ["Data availability statement"]}
-    return {name.strip().rstrip(":").strip().casefold() for name in [key.replace("_", " "), label, *aliases.get(key, [])]}
+    return {name.strip().rstrip(":").strip().casefold() for name in [key.replace("_", " "), label, *aliases.get(declaration_key(key), [])]}
+
+
+def same_statement(key, actual, value):
+    if " ".join(actual.split()) == " ".join(value.split()):
+        return True
+    from .presentationevidence import _absent
+    return key == "conflicts" and _absent(actual) and _absent(value)
 
 
 def _matched_statement(text, key, label, value):
@@ -114,12 +126,12 @@ def _matched_statement(text, key, label, value):
     for row in re.finditer(r"(?m)^[ \t]*(?:\*\*)?([^:\n*]+?)(?:\*\*)?:(?:\*\*)?[ \t]*(.+)$", text):
         if row[1].strip().casefold() in labels: matches.append(row[2].strip())
     if not matches: return value
-    if len(matches) != 1 or " ".join(matches[0].split()) != " ".join(value.split()):
+    if len(matches) != 1 or not same_statement(key, matches[0], value):
         raise ValueError(f"{key}: duplicate or conflicting declarations in statements.md and author_info.json")
     return matches[0]
 
 
-def _statement_blocks(spec, facts=None, statements=""):
+def _statement_blocks(spec, facts=None, statements="", *, inline=False):
     """The journal selects and orders fields. Only confirmed S21 facts supply their text."""
     if not isinstance(spec, dict) or set(spec) - {"heading", "fields"}:
         raise ValueError("title_page_statements needs fields and an optional section heading")
@@ -133,23 +145,21 @@ def _statement_blocks(spec, facts=None, statements=""):
         if not isinstance(item, dict) or set(item) != {"field", "label"}:
             raise ValueError("Use only a field key and its journal label, never a second declaration value")
         key, label = item["field"], item["label"]
-        if not isinstance(key, str) or key not in _STATEMENT_FIELDS or key in seen:
+        if not isinstance(key, str) or key not in _STATEMENT_FIELDS or declaration_key(key) in seen:
             raise ValueError("Duplicate or unknown title-page declaration field")
         if not isinstance(label, str) or not (label := label.strip().rstrip(":").strip()) or label.casefold() in labels:
             raise ValueError("Title-page declarations require distinct nonempty labels")
-        seen.add(key)
+        seen.add(declaration_key(key))
         labels.add(label.casefold())
         if facts is None:
             continue
-        value = facts.get(key)
-        if not isinstance(value, str):
-            raise ValueError(f"Missing confirmed title-page text for author_info.json field {key}")
-        prefix, sep, rest = value.partition(":")
-        value = rest.strip() if sep and prefix.strip().casefold() in _declaration_labels(key, label) else value.strip()
-        if value.casefold() in {"", "todo", "tbd", "pending", "unknown"}:
-            raise ValueError(f"Missing confirmed title-page text for author_info.json field {key}")
+        from .declarations import _fact
+        try:
+            value = _fact(facts, item)
+        except ValueError as exc:
+            raise ValueError(f"Missing confirmed title-page text for author_info.json field {key}: {exc}") from exc
         if statements: value = _matched_statement(statements, key, label, value)
-        if heading:
+        if heading and not inline:
             blocks.extend([(label, True), (value, False)])
         else:
             blocks.append((f"{label}: {value}", False))
@@ -237,7 +247,10 @@ def _admin_blocks(project: Path, role, settings):
         reserved = {label for item in spec["fields"] for label in _declaration_labels(item["field"], item["label"])}
         if any(label.strip().rstrip(":").strip().casefold() in reserved for label in extra):
             raise ValueError("Do not duplicate a selected declaration in title_page_fields")
-        blocks.extend(_statement_blocks(spec, facts, source.read_text(encoding="utf-8") if source.is_file() else ""))
+        from .declarations import active
+        inline = active(project, _load(project, "08_submission/submission_requirements.json", {}))
+        blocks.extend(_statement_blocks(spec, facts, source.read_text(encoding="utf-8") if source.is_file() else "",
+                                        inline=inline))
     return [(re.sub(r"\s+", " ", line).strip(), heading) for line, heading in blocks]
 
 
@@ -304,8 +317,15 @@ def apply_front(doc, project, role, settings):
     after = title._p
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
+    labels = {x["label"].strip().rstrip(":") for x in (settings.get("title_page_statements") or {}).get("fields", [])}
     for index, (line, heading) in enumerate(_admin_blocks(project, role, settings)):
-        p = doc.add_paragraph(line, style="Heading 2" if heading else None)
+        if not heading and line.partition(":")[0] in labels and ": " in line:
+            label, _, detail = line.partition(": ")
+            p = doc.add_paragraph()
+            p.add_run(label + ": ").bold = True
+            p.add_run(detail)
+        else:
+            p = doc.add_paragraph(line, style="Heading 2" if heading else None)
         marker=OxmlElement("w:bookmarkStart");marker.set(qn("w:id"),str(50000+index));marker.set(qn("w:name"),f"medpaper_admin_{index}")
         p._p.insert(0,marker)
         end=OxmlElement("w:bookmarkEnd");end.set(qn("w:id"),str(50000+index));p._p.append(end)
@@ -315,6 +335,44 @@ def apply_front(doc, project, role, settings):
         # complete author information before the abstract without tiny fonts/truncation.
         p = doc.add_paragraph(); p.add_run().add_break(__import__("docx.enum.text", fromlist=["WD_BREAK"]).WD_BREAK.PAGE)
         after.addnext(p._p)
+
+
+def declaration_hierarchy(doc, target, role):
+    """Preserve a flat Word outline, but distinguish declaration subheads from the parent."""
+    if role not in {"manuscript", "statements", "declarations"}:
+        return
+    from .journalspec import aliases
+    parent = "Declarations and Statements"
+    labels = {n.casefold() for n in (parent, "Declarations", "Statements and Declarations",
+                                     "Acknowledgments", "Acknowledgements", aliases(target).get(parent, parent))}
+    inside = False
+    pending, parent_pending = "", False
+    for paragraph in doc.paragraphs:
+        text = paragraph.text.strip()
+        if not text:
+            continue
+        style = paragraph.style.name if paragraph.style else ""
+        if style == "Heading 1":
+            if pending:
+                raise ValueError(f"Empty declaration heading: {pending}")
+            inside = text.casefold() in labels
+            pending = text if inside else ""
+            parent_pending = inside
+        elif inside and re.fullmatch(r"Heading [2-9]", style):
+            if pending and not parent_pending:
+                raise ValueError(f"Empty declaration subheading: {pending}")
+            if pending and text.casefold() == pending.casefold():
+                raise ValueError(f"Repeated declaration heading: {text}")
+            pending = text
+            parent_pending = False
+            paragraph.style = "Normal"
+            for run in paragraph.runs:
+                run.bold = True
+                run.italic = True
+        elif inside:
+            pending = ""
+    if pending:
+        raise ValueError(f"Empty declaration heading: {pending}")
 
 
 def section_heading(doc, label):

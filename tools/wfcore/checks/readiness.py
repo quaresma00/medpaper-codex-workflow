@@ -22,7 +22,7 @@ def medical_benchmark(ctx: Ctx) -> Result:
 @check("literature_coverage")
 def literature_coverage(ctx: Ctx) -> Result:
     from ..benchmark import coverage
-    return _evidence_result("literature_coverage", lambda: coverage(ctx.project, ctx.spec.get("section"), library_only=ctx.spec.get("library_only", False)),
+    return _evidence_result("literature_coverage", lambda: coverage(ctx.project, ctx.spec.get("section"), library_only=ctx.spec.get("library_only", False), layer=ctx.spec.get("layer","science")),
                             "planned arguments bind their real source keys/passages; semantic support still requires reading")
 
 

@@ -87,7 +87,9 @@ from a `journal-switch`, which still preserves the same accepted science.
   "fallbacks": ["font_family", "body_font_pt", "title_font_pt", "section_heading_font_pt", "subsection_heading_font_pt", "line_spacing", "paragraph_spacing_after_pt", "margins_in", "paper_size"]
 }
 ```
-8. Complete source-bound `guide_rules` in submission_requirements.json, run `journal.py seal`
+8. Read linked publication policies and run `tools/journal.py declarations`. Resolve each source
+   and field, including required detail, placement and the word-count scope, as described in
+   `reference/journal-adaptation.md`. Complete source-bound `guide_rules` in submission_requirements.json, run `journal.py seal`
    and `journal.py check`, then derive a pristine journal-specific integration workspace from the accepted scientific
    freeze after the target journal, guideline snapshot and style file are final:
 ```

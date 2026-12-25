@@ -2,6 +2,10 @@
 
 Write a medical interpretation, not a second Results section. Use continuous paragraphs;
 subheadings are optional when the design/current journal examples actually justify them.
+After the clean draft, check why the best relevant prior evidence agrees or differs,
+whether alternative explanations remain plausible and which clinical decision the results
+could actually inform. Name consequential biases and their direction where defensible.
+Even a discussion within its expected range needs revision if it restates the results.
 
 ## Prepare the writer's materials
 

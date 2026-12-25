@@ -1,13 +1,20 @@
 # S07 - Artifact inventory and reader-ready display plan
 
-Before writing or expensive production, search recent literature (initially the latest24 months)
-and inspect about5–10 close published full texts, including actual figures, tables and captions.
+Before writing or expensive production, search recent literature (initially the latest 24 months)
+and inspect about 5–10 close published full texts, including actual figures, tables and captions.
 Record their real dates, display counts/types/purposes and analysis choices in the existing
 benchmark. Sparse-field/older-paper exceptions need actual search evidence and scientific
 reasons; difficulty obtaining a necessary PDF means exhaust real retrieval then ask the author.
 Seal project-specific coverage/display choices with that benchmark. Abstract-only
 comparisons and fixed numerical quotas are insufficient. Use the source-scoped clinical
 labels and reversible physical presentation profile already in artifact_plan.json.
+
+Choose `closest_citekey` by fit of question, design and analysis. Use
+`reference/project-benchmarking.md` and `benchmark.py metrics --comparator <citekey>`
+where supported. Compare actual section lengths, citation roles and medical arguments.
+Keep a caption-only reading distinct from seeing the actual image. An inaccessible appendix
+has unknown content. Record zero only with evidence. Study how a reader obtains the main
+contrast, uncertainty and denominator from the best examples before choosing a layout.
 
 For EACH table/figure state its clinical question, population/comparison, measure/unit and
 denominator, placement, overlap with other displays and likely reader misunderstanding.
@@ -19,7 +26,7 @@ Same-template supplementary displays may share one source-bound representative p
 under efficient-quality.md; final displays are each medically and visually checked.
 If this study has fewer main figures than the comparator median, explain actual scientific
 differences and reader-task coverage in count_comparison. Cost, convenience and a generic
-claim that2–3 figures are enough do not justify an otherwise thin Original article.
+claim that 2–3 figures are enough do not justify an otherwise thin Original article.
 New statistical graphics default to managed R; record a real exception for Python.
 Choose types, panel structure and implementation from those real reader tasks and comparators.
 Built-in recipes are optional starting points, not the permitted scope of medical graphics.
@@ -35,10 +42,7 @@ For schema, benchmark commands and prototype acceptance, use the full procedure 
 
 ## Full procedure, read once when needed
 `reference/stage_details/S07_artifacts.md` (`tools/wf.py card S07_artifacts --details`).
-On first execution read the applicable detailed procedure; later local corrections reuse
-already-read guidance and go directly to affected owner rules. After compaction use
-`tools/wf.py handoff`, then retrieve only missing context. The CLI shows the applicable gates.
-`reference/structural-quality.md` v1.17 explains runtime fixes and preserved boundaries.
+Read once. Resume with `wf handoff` and reuse guidance for scoped changes.
 
 ## Outputs
 - `01_protocol/artifact_benchmark.md`
@@ -49,6 +53,5 @@ already-read guidance and go directly to affected owner rules. After compaction 
 - low-cost previews under `01_protocol/prototypes/`
 
 ## Close
-Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
-Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
-Review stages still require the real author statement; generic continuation is not approval.
+Run `tools/wf.py advance --note "<actual work>"` for gates. Diagnose with `wf check`.
+Continue until explicit author input is required.

@@ -158,7 +158,10 @@ references each own their topic; this policy contains no historical supersession
   active attempt together. Same-context resume preserves author edits. Refreshing the engine
   never silently migrates pinned gates or rewinds completed history.
   Read current official guide pages and relevant links in the native browser. Actual portal
-  requirements are separate observed sources; resolve conflicts explicitly for the same current
+  fields and author-only items remain distinct from local file checks. Run journal.py declarations
+  after capturing policies. Resolve each source and field against the guide, confirmed facts and
+  the actual final location. Do not turn all end matter into Acknowledgements or invent recipients.
+  Portal requirements are separate observed sources; resolve conflicts explicitly for the same current
   journal/article/stage, never reuse old rules. Use journal.py deliver for the editable
   journal-name/Shanghai-preparation-date author working copy. Working attachment formats have
   a separate inventory. Return author changes through the managed source/layout revision.

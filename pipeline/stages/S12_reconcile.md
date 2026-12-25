@@ -23,6 +23,11 @@ Run `tools/early_review.py start --executor-id <actual-id>`. Delegate exactly on
 read-only subagent using the returned actual files and report destination. It reads protocol/
 Methods, executed code/results, tables, rendered figures and recent full-text comparators;
 neither Abstract nor a complete paper is needed. Do not substitute a simulated self-review.
+Give the reviewer only `reader_task.displays` for the unaided reading first. Then provide
+the remaining frozen sources to the same reviewer. Use the first-reading procedure in
+`reference/medical-reader-presentation.md` to verify every main display against real
+eligibility, denominators, uncertainty and estimates and challenge the planned display
+coverage against the closest paper. Keep this within the same S12 report.
 
 Attach its complete report with `tools/early_review.py attach --report <actual-report>`.
 It judges `original_article` with GO/REVISE/NO_GO and the marginal value of more analysis.

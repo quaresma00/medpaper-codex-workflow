@@ -1,5 +1,11 @@
 # S23 - Build and verify only actual journal uploads
 
+Read the actual title page, Methods, declarations, letter and forms against each clause.
+Check subordinate labels and page breaks visually. Inspect any special bibliography locators
+against the matching verified source. Compare `tools/manuscript/benchmark.py metrics --layer
+journal --final` with the adaptation. Resolve uncertain counts and required fields before
+handoff. Report PENDING author tasks and portal actions separately from file checks.
+
 Use `reference/journal-adaptation.md` to verify the sealed guide and selected CSL/template.
 Resolve medical prose, display meaning and citations. Freeze content, author/blinding facts,
 official rules and exact uploads before building once from the actual entrypoint. Keep one
@@ -33,9 +39,7 @@ conflicts need actual same-attempt sources, scoped correction and resealing. No 
 
 ## Full procedure, read once when needed
 `reference/stage_details/S23_package.md` (`tools/wf.py card S23_package --details`).
-On first execution read the applicable detailed procedure; later local corrections reuse
-already-read guidance and go directly to affected owner rules. After compaction use
-`tools/wf.py handoff`, then retrieve only missing context. The actual gates remain unchanged.
+Read once. Resume with `wf handoff` and reuse guidance for scoped changes.
 
 ## Outputs
 At handoff list portal-only tasks separately: actual upload slots/article type, coauthor
@@ -53,6 +57,5 @@ merely because local files exist; never draft an AI-use disclosure without the e
 - the journal-required Word, figure, table and supplementary upload files
 
 ## Close
-Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
-Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
-Review stages still require the real author statement; generic continuation is not approval.
+Run `tools/wf.py advance --note "<actual work>"` for gates. Diagnose with `wf check`.
+Continue until explicit author input is required.

@@ -48,6 +48,9 @@ def main():
     inventory=subs.add_parser("delivery-files",help="discover current upload roles, author-copy paths and recorded sources")
     inventory.add_argument("--upload",help="limit to this exact manifest path and inspect its Office edit settings")
     subs.add_parser("seal",help="bind real guide clauses to the actual current configuration")
+    declarations = subs.add_parser("declarations",help="locate candidate clauses across current official captures without deciding applicability")
+    declarations.add_argument("--field")
+    declarations.add_argument("--full", action="store_true")
     subs.add_parser("status",help="bounded context/source status; never a scientific quality verdict")
     subs.add_parser("check",help="verify current guide/context/configuration, without rebuilding")
     review=subs.add_parser("review",help="record actual rendered final-file inspection for a manual rule")
@@ -80,6 +83,14 @@ def main():
                 print(f"Full source: {project/source['text']}; matching lines: {len(matches)}")
                 for number,line in matches[:12]: print(f"{number}: {line[:650]}")
             return 0
+        elif args.command=="declarations":
+            from wfcore.declarations import discover, pending
+            context = jc.current(project)
+            req = jc.load(project,jc.REQUIREMENTS) if (project/jc.REQUIREMENTS).is_file() else {}
+            matches = discover(project, context, field=args.field, full=args.full)
+            result = {"journal": context["identity"], "candidates": matches if args.full else matches[:20],
+                      "omitted": 0 if args.full else max(0,len(matches)-20),
+                      "pending": pending(req), "scope": "Search leads only. Read all relevant clauses and linked policies."}
         elif args.command=="status":
             context=jc.current(project)
             result={k:context.get(k) for k in ("identity","context_id","attempt_id","previous_archive")}

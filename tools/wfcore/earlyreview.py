@@ -175,13 +175,17 @@ def start(project,executor_id, *, reconsider=False, why=None):
         record["reconsideration"]=reconsideration
     from .benchmark import plan_hash,dossier
     record["benchmark_plan_hash"]=plan_hash(dossier(project))
+    from . import readerfirst
+    if readerfirst.enabled(project):
+        changed = set(record["changed_since_previous"]) if previous and previous.get("report") and not reconsider else None
+        record["reader_task"] = readerfirst.assignment(project,current,changed)
     from .revision import guard_outputs
     guard_outputs(project,[project/RECORD])
     atomic_json(project/RECORD,record)
     return record
 
 
-def report_evidence(text,record):
+def report_evidence(text,record,project=None):
     from .reviewfindings import sections,catalogue
     blocks=[json.loads(block) for block in re.findall(r"```json\s*\n(.*?)\n```",text,re.S)]
     selected=[r for r in blocks if isinstance(r,dict) and r.get("early_review_version")==1]
@@ -203,6 +207,8 @@ def report_evidence(text,record):
     if any(len(bodies.get(title,"").strip())<40 for title in HEADINGS):
         raise ValueError("Review actual methods, results, figures/tables, Original article suitability, further-analysis value and required corrections in prose")
     findings=catalogue(text,evidence,HEADINGS)
+    from . import readerfirst
+    readerfirst.verify(record.get("reader_task"),evidence,project)
     scientific=lambda row: row.get("affects_science") or row.get("category") in {"numbers","grouping","conclusion_strength"}
     incompatible=any(scientific(row) for row in findings) if record.get("finding_contract_version",1)>=2 else any(r.get("category")!="preference" or r.get("affects_science") for r in findings)
     if evidence["verdict"]=="GO" and incompatible:
@@ -220,7 +226,7 @@ def attach(project,report):
     from .reviewguard import verify,extract
     verify(project,record["reading_guard"])
     text=extract(Path(report).read_text(encoding="utf-8"))
-    evidence=report_evidence(text,record)
+    evidence=report_evidence(text,record,project)
     _,destination=_safe_path(project,record["report_destination"])
     from .revision import guard_outputs
     guard_outputs(project,[destination,project/RECORD])

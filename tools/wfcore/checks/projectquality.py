@@ -11,6 +11,14 @@ def journal_requirements_current(ctx):
     if not jc.enabled(ctx.project) and ctx.state.pin_excludes("S20_journal","1.24.0"):
         return Result(True,"journal_requirements_current","Completed legacy journal attempt remains historical; begin a new context at the next journal switch")
     problems=jc.problems(ctx.project)
+    if not problems and ctx.stage.id in {"S21_authors","S22_polish"} and jc.enabled(ctx.project):
+        from ..declarations import active, preflight
+        try:
+            req = load(ctx.project, jc.REQUIREMENTS)
+            if active(ctx.project, req):
+                problems += preflight(ctx.project, req, assembled=ctx.stage.id == "S22_polish")
+        except (OSError, KeyError, TypeError, ValueError) as exc:
+            problems.append(f"Journal declarations: {exc}")
     if not problems and ctx.spec.get("final"):
         from ..submissionqc import verify
         problems=verify(ctx.project)
@@ -109,12 +117,16 @@ def reference_usage(ctx):
 
 @check("manuscript_size_health")
 def manuscript_size_health(ctx):
-    from .refs import citekeys
+    from ..benchmarkmetrics import metrics_report
     try:
-        text=ctx.read("07_manuscript/full_manuscript.md"); count=len(set(citekeys(text)))
-        words=len(re.findall(r"\b[A-Za-z][A-Za-z'-]*\b",text))
-        return Result(45<=count<=60,"manuscript_size_health",f"Advisory assembly health: {count} cited sources (45–60 reference band, not a quota), {words} words incl. all sections. Explain project/benchmark fit; never add irrelevant papers.",severity="warn")
-    except OSError as exc: return Result(False,"manuscript_size_health",str(exc))
+        data=metrics_report(ctx.project)
+        words=", ".join(f"{key}={n if n is not None else 'unknown'}" for key,n in data["words"].items())
+        issues=" | ".join(f"{key}: {', '.join(notes)}" for key,notes in data["attention"].items())
+        return Result(not issues,"manuscript_size_health",
+                      f"Comparable prose {words}. {data['main_total']} cited sources. " +
+                      (issues + ". Explain once in executor acceptance; never pad." if issues else "No quantity signal."),
+                      severity="warn")
+    except (OSError,ValueError,TypeError,KeyError) as exc: return Result(False,"manuscript_size_health",str(exc))
 
 @check("journal_display_fit")
 def journal_display_fit(ctx):

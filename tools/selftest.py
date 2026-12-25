@@ -2421,7 +2421,12 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_data_135.py","actual page and sampled record identity"),
+        for script,label in (("test_benchmark_136.py","layer-specific comparator evidence and measured manuscript counts"),
+                             ("test_declarations_136.py","journal disclosures from official clauses to actual Word and pending actions"),
+                             ("test_medical_136.py","reader-first displays and clinical argument against comparator"),
+                             ("test_referenceformat_136.py","rendered bibliography locators against verified records"),
+                             ("test_revision_136.py","source-bound corrections and final Word cleanup"),
+                             ("test_data_135.py","actual page and sampled record identity"),
                              ("test_journal_135.py","guide-bound anonymity, compatible limits and paired inline artwork"),
                              ("test_evidence_135.py","retrieved feasibility sources, section-specific reading and panel coverage"),
                              ("test_workflow_135.py","clinical meaning, explicit declarations, delivery, recovery and scoped reuse"),

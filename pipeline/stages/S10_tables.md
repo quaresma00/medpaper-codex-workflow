@@ -12,6 +12,9 @@ including all supplementary tables. Use source-scoped clinical display labels, n
 column names or unexplained model/source codes. Keep the true units, denominator and summary
 type. Record one actual wording/location and clinical reading in the existing executor
 display finding; see `reference/medical-reader-presentation.md`. Do not add another report.
+In each existing final reader explanation, distinguish the population in the column heading
+from actual row-specific denominators and explain any difference against the source.
+Verify that a missing value, an unmeasured outcome and an inestimable contrast stay distinct.
 
 ## Procedure
 1. Write `project/04_tables/code/build_tables.py`. It reads

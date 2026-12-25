@@ -36,7 +36,7 @@ Do not include every search hit or stop a coverage query because a library count
 `build_library.py --target` is now only a legacy hint, not a query-stopping rule. Formal citations
 still require the normal raw-PubMed/live verification and claim-support checks.
 
-At S20, after journal choice and article-type requirements, add same-journal close full-text
+At S20, after journal choice and article-type requirements, add at least two distinct same-journal close full-text
 examples to `08_submission/integration/journal_benchmark.md`. Never alter the scientific master
 or its frozen bibliography to obtain these style comparators. Use `fulltext.py fetch --pmid
 <PMID> --pmid <PMID> --no-stub`, or `register --pmid <PMID> ...`. These comparator-only keys
@@ -50,8 +50,11 @@ Keep the existing S07 headings. Explain the comparisons and resulting choices in
 language; include one fenced JSON object with `benchmark_version: 1` in that same document.
 Use the same schema for the journal comparison. Do not create a second narrative dossier.
 
-- `adequacy_rationale`: how the chosen examples cover this study, and remaining limitations.
-- For new v1.28 plans, `comparator_selection: {version: 1, searched_at, period_start,
+- `closest_citekey` names the most relevant member of this layer's comparators. In
+  `adequacy_rationale` explain the match, what this article explains better than the proposed
+  study, collective coverage and remaining limitations. Use the same nearest article when
+  challenging the clinical argument and how readers can find the primary comparison.
+- For science selection, `comparator_selection: {version: 1, searched_at, period_start,
   selection_basis, searches}`. Each search retains its actual `query`, raw ESearch
   `cache_file`, `sha256` and exact response `translation`. Dates are ISO dates. Begin with
   the latest 24 months; seal a current search, then reuse it rather than restarting discovery
@@ -60,17 +63,13 @@ Use the same schema for the journal comparison. Do not create a second narrative
   was complete proves nothing. Historical pinned plans keep their original requirements.
 - `comparators`: one per distinct read article, with verified `citekey`, registered `fulltext`,
   `sha256`, actual `published_at`, `relevance` (`topic`, `design`, `analysis`), and `observations`.
-- Observations: `methods_outline`, `discussion_structure`, `reference_roles`, `display_roles`;
-  observed integer `main_figures`, `main_tables`, `supp_figures`, `supp_tables`; `citations`
-  with separate counts for `introduction`, `methods`, `discussion`, `supplementary`.
-  Distinguish unavailable supplements from observed zero; obtain them or choose a usable
-  comparator rather than invent counts. Local observation is not automatic exact counting.
-- In v1.28, `observations.display_inventory` names each actual Figure/Table, its `kind`
-  (`main_figure`, `main_table`, `supp_figure`, `supp_table`), `type`, `clinical_role`,
-  `analysis_shown` and concrete caption/page `locator`. The inventory counts must agree
-  with the reported totals and the identifiers must occur in the actual full text. Inspect
-  the actual image too: a caption identifier cannot certify that a chart type was understood.
-- `evidence`: short excerpts and concrete locators, `kind: methods|discussion|display`.
+- In each article's `observations`, describe `introduction_argument` (clinical consequences,
+  prior evidence and remaining question), `methods_outline`, `discussion_structure`,
+  `reference_roles` and `display_roles`. Record the measurements and inventory below for
+  **both** science and journal examples. The v1.36 rules apply to new pins or plans with
+  `closest_citekey`. Do not retrofit fictitious observations into a sealed historical plan.
+- `evidence` contains short excerpts with `quote`, `locator` and `kind`. Cover all four kinds
+  `introduction`, `methods`, `discussion` and `display`.
   Quotes must occur in the registered full text; use minimal excerpts (no more than 25 quoted
   words per comparator across this record). These locate reading, not publishable quotations.
   PDF extraction uses pinned pypdf; scanned/failed extraction needs readable authorized full
@@ -83,27 +82,64 @@ Use the same schema for the journal comparison. Do not create a second narrative
   "Supplementary Figure 1" or "Figure S1". Main displays cannot borrow supplementary captions.
   Actual attachments and their identities remain in the prewriting lock; missing/changed or
   foreign-article files fail rather than being replaced with a claimed count.
-- `adaptation.structure`: project-specific `methods`, `discussion`, `main_vs_supplement`,
-  `declarations` decisions. Keep validity-critical Methods in main text. Connected Discussion
+- `adaptation.structure`: project-specific `introduction`, `methods`, `discussion`, `main_vs_supplement`,
+  `declarations` decisions. Explain which unresolved clinical question motivates this paper.
+  Keep validity-critical Methods in main text. Connected Discussion
   paragraphs are the default; headings need actual design/journal justification. Do not invent
   author declarations early; journal order outranks discipline fallback after selection.
-- `adaptation.references`: `basis`, advisory `ranges` for the four sections plus `library`
+- `adaptation.references`: `basis`, advisory `ranges` as [low, high] for `introduction`,
+  `methods`, `discussion`, `supplementary`, `library`
   and `main_total`, and project-specific argument `roles`. Each role has `id`, `section`,
   `claim`, `source_type`, `required`, selected `citekeys`, and later the exact cited `passage`.
   Populate real method-source selections before S08; complete other source selections at
   S13 and passages when the section is written. Cover key prior, contradictory and method
   evidence when applicable, not only easy agreeing papers. A selected key must support the
-  actual argument on reading; a citation appearing somewhere else is insufficient.
+  actual argument on reading. Include a required introduction role. Verify each cited passage
+  in its assigned section of the current manuscript, including after journal adaptation.
   Keep the agreed pool minimum (`library_floor`, normally 45, or the higher explicit project
   minimum) when completing S13. A lower existing library is unfinished work, not a reason to
   reduce the configuration. The library size, actual main citations and section citations are
   different quantities. Counts do not replace role coverage or permit irrelevant padding;
   an infeasible author requirement is reported for a decision instead of silently weakened.
 - `adaptation.displays`: `inventory_rationale`, `essential_questions`, `omissions`, and for
-  v1.22 `role_mapping` as described below. Complete the required medical reader tasks;
+  science `role_mapping` as described below. Complete the required medical reader tasks;
   compactness and nonredundancy do not justify removing necessary evidence. Record null results.
 - Journal only: `target_hashes` for `08_submission/target_journal.json` and
   `08_submission/submission_requirements.json`. Same-journal identity comes from PubMed.
+
+### Comparable measurements and display evidence
+
+For each registered JATS article run `tools/manuscript/benchmark.py metrics --comparator KEY`.
+Check the located sections. For PDF or HTML read and measure equivalent passages directly.
+Use these fields inside `observations` in the same benchmark document.
+
+- `words` and `citations` each cover `introduction`, `methods`, `results` and `discussion`.
+  Count narrative paragraphs excluding headings, tables, captions and citation markers.
+  Count distinct cited works within each section. Expand numeric ranges only against the
+  article's actual bibliography labels. Repeated links count once. Record `main_total` as the
+  main bibliography count. Inspect `uncertain_citations` against the source. For an unresolved
+  measurement use null with a precise `measurement_notes` entry keyed by the literal field
+  name (e.g. `citations.methods`, `words.results` or `main_total`). Resolve available JATS
+  counts or document a located correction under that key. Never substitute a guess.
+- `main_figures` and `main_tables` are observed integers. For `supp_figures`, `supp_tables`
+  and `citations.supplementary`, give `supplement_basis` and `supplement_access`. Use
+  `inspected` with measured integers, `none` with three zeros only for confirmed absence,
+  or `unavailable` with three nulls if attachments remain inaccessible. Exclude unknown
+  values from comparisons. Request essential missing material before relying on it.
+- `display_inventory` is a list matching observed counts, with one distinct `id` (e.g.
+  `Figure 1`, `Table S1`), `kind` (`main_figure`, `main_table`, `supp_figure`, `supp_table`),
+  `type`, `clinical_role`, `analysis_shown`, `locator` and `view` per display. Locate each
+  identifier in that article or its own attachment. Leave unknown supplemental items out.
+- Use `view: inspected` only after opening the real display. Describe its presentation and
+  reader implications in `visual_reading`. `visual_file` defaults to the registered article.
+  Use the actual attachment path for a registered supplement. Supply the one-based `page`
+  for PDFs. Native XML or HTML tables must contain actual table content. For an original
+  image under `06_refs/fulltext/`, provide `visual_file` and `visual_sha256`. If its name
+  differs from the linked JATS graphic, document the publisher's asset in `source_locator`.
+  Use `caption_only` or `mention_only` without visual fields when that is all you saw. If
+  no available main display of an observed kind was inspected, document the access problem
+  and alternative design evidence in `adaptation.displays.visual_limitations` under
+  `main_figure` or `main_table`. A caption cannot support a claim about legibility.
 
 Run `tools/manuscript/benchmark.py seal --layer science|journal` at S07/S20. The small internal
 lock fixes comparator/adaptation/range/required-role choices before writing or Word builds.
@@ -115,7 +151,7 @@ scope; never label historical abstract-only comparisons as completed full-text r
 
 ## Specific display contracts and executor acceptance
 
-### v1.22: decisions must change the actual display plan
+### Decisions must change the actual display plan
 
 In the SAME benchmark's `adaptation.displays.role_mapping`, record one row for each role:
 `selection`, `population`, `primary_results`, `comparisons_or_robustness`. Each has
@@ -138,7 +174,7 @@ a primary-result figure. Comparisons/robustness may use appropriate supplementar
 unsupported additional analyses are explicitly inapplicable rather than manufactured.
 No fixed total figure/table minimum is introduced. A lower count than comparators requires
 coverage of these roles and actual methodological differences, not "a focused paper is enough".
-For new v1.28 plans below the comparator median main-figure count, also retain
+For current science plans below the comparator median main-figure count, also retain
 `adaptation.displays.count_comparison` with the actual `planned_main_figures`, computed
 `comparator_median_main_figures` and a concrete `scientific_reason`. Explain which comparator
 research questions do not apply and where this project's necessary evidence is shown. This
@@ -211,10 +247,31 @@ A reused row stores only `reuse: {path, id, finding_sha256}`. It resolves actual
 observations and current result/render hashes; chained reuse and changed meaning fail.
 Do not copy observations or claim human/independent review when it was an executor simulation.
 
-Use `benchmark.py metrics` to distinguish library size, actually cited main references,
-section citations and supplement citations. Out-of-range counts require a coverage-based
-`range_deviations` explanation, not padding or a changed locked range. Missing required
-argument-source/passages still fail regardless of counts or that explanation.
+Check `source` and `layer` in the output of `tools/manuscript/benchmark.py` before deciding
+what needs revision. These counts guide editorial comparison. Use the journal's actual
+counting scope and final submission fields for enforced limits.
+
+| When | Arguments | What to inspect |
+|---|---|---|
+| Drafting | `metrics --section introduction` (or the current section) | Live chapter even when an older science assembly exists |
+| S17 | `metrics --layer science` | Assembled science manuscript and its supplement |
+| S22 | `metrics --layer journal` | Current integration Markdown with journal headings and supplement |
+| S23 | `metrics --layer journal --final` | Actual manifest Word uploads, `integration` and `differences` |
+
+Keep the verified library size distinct from references actually cited in the main text,
+each section and the supplement. Examine `closest` and every `attention` key. The 45–60
+main-reference advisory remains visible even if the project range is wider. When at least
+two examples have comparable measurements, section length or citation counts outside their
+observed range also prompt review. Repair any missing clinical reasoning or support first.
+Explain each remaining signal once under the matching `range_deviations` key with specific
+evidence. No padding, arbitrary trimming or weakening locked ranges. A missing required
+argument or passage still fails.
+
+At S23 reconcile bibliography counts with the current integration sources. A main or measurable
+supplement bibliography mismatch requires correction. For a section mismatch or indeterminate
+numeric markers (including author–date styles), read the actual Word citations and explain
+the correspondence under `citation_reconciliation` keyed by the affected section. Do the
+same for unresolved supplemental counting. Unknown counts never certify agreement.
 
 Bind completed findings with `benchmark.py accept --review <findings.json>` at S17,
 `--layer journal` at S22, and `--layer journal --final` at S23. Pre/final receipts are separate;

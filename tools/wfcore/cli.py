@@ -165,14 +165,51 @@ def cmd_init(args) -> int:
     return 0
 
 
+def _closed(st):
+    return (st.current == "S25_submission_audit" and st.is_done(st.current)
+            and not st.data.get("active_revision_round"))
+
+
 def _completion_status(pipe, st, proj):
     """Recorded workflow state only; file existence and PASS are different facts."""
+    from .declarations import pending
+    from .journalcontext import REQUIREMENTS, CONTEXT
+    tasks = []
+    portal = "not checked"
+    try:
+        if (proj / CONTEXT).is_file():
+            journal = json.loads((proj / CONTEXT).read_text(encoding="utf-8"))
+            portal = ("observed sources only" if any(s.get("source_kind") == "portal"
+                      for s in journal.get("sources", {}).values()) else "no observed portal evidence")
+            if journal.get("browser_handoff", {}).get("status") == "waiting_for_user":
+                portal = "browser action pending"
+            if (proj / REQUIREMENTS).is_file():
+                req = json.loads((proj / REQUIREMENTS).read_text(encoding="utf-8"))
+                if req.get("journal_context_id") == journal["context_id"]:
+                    tasks = pending(req)
+                else:
+                    portal = "requirements not bound to this attempt"
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        portal = "unresolved journal record"
     return {"completed_stages":sum(st.is_done(s.id) for s in pipe.stages), "total_stages":len(pipe.stages),
+            "preparation_closed":_closed(st),
+            "recorded_stages":{s:st.status_of(s) for s in ("S12_reconcile", "S17_assemble", "S18_independent_review", "S23_package")},
+            "author_or_portal_pending":tasks,"portal_evidence":portal,
             "active_revision":st.data.get("active_revision_round"),
             "upload_manifest_present":(proj/"08_submission/bundle/manifest.json").is_file(),
             "author_confirmation_recorded":(st.decision("submission_package_user_confirmed") or {}).get("value"),
             "final_audit_stage":st.stage_info("S25_submission_audit").get("status", "pending"),
             "submission":"Preparation; actual submission requires a separate real submission record"}
+
+
+def _closure(st, proj):
+    if not _closed(st):
+        return ""
+    missing = [p for p in ("08_submission/bundle/manifest.json", "08_submission/package_review_freeze.json")
+               if not (proj/p).is_file()]
+    return ("Preparation recorded complete. " +
+            ("Missing current files: " + ", ".join(missing) + ". Inspect the current release. " if missing else "") +
+            "Check current author and portal tasks. No external submission certified.")
 
 
 def cmd_status(args) -> int:
@@ -200,7 +237,7 @@ def cmd_status(args) -> int:
                      if revision.get("status") == "collecting" else
                      "Read rework.py preflight and owner rules; correct only actual dependants; finish with explicit per-item resolutions and real inspections."
                      if revision.get("schema_version") == 2 and active else
-                     f"Read tools/wf.py card {stage.id}; complete outputs; run check then advance."),
+                     _closure(st,proj) or f"Read tools/wf.py card {stage.id}; complete outputs; run advance."),
         }
         if args.json:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
@@ -209,6 +246,8 @@ def cmd_status(args) -> int:
             print("Versions: engine={engine}, state={state}, completed-gate pin={pin} (wf migrate changes pin)".format(**payload["versions"]))
             print("Missing outputs: " + (", ".join(missing) or "none"))
             print(f"Feedback: {active or 'none'} {revision.get('status', '')}")
+            if stage.index >= pipe.stage("S20_journal").index:
+                print("Recorded only: " + json.dumps(payload["completion"],ensure_ascii=False))
             if payload["affected_count"]:
                 print(f"Affected ({payload['affected_count']}): " + ", ".join(payload["affected_files"]))
                 if payload["affected_files_omitted"]:
@@ -230,6 +269,7 @@ def cmd_status(args) -> int:
             "title": stage.title,
             "card": paths.rel(stage.card_path()),
             "gate_ok": ok,
+            "completion": _completion_status(pipe, st, proj),
             "blocking": blocking,
             "warnings": warned,
             "outputs": stage.outputs,
@@ -247,7 +287,10 @@ def cmd_status(args) -> int:
     print()
     print(f"GATE  ({len(results) - blocking - warned}/{len(results)} passing"
           + (f", {warned} warning(s)" if warned else "") + ")")
-    if ok:
+    if ok and _closed(st):
+        print(_closure(st,proj))
+        print(json.dumps(_completion_status(pipe,st,proj),ensure_ascii=False))
+    elif ok:
         print("  gate is GREEN -> you may run:  .venv/Scripts/python.exe tools/wf.py advance --note \"...\"")
     else:
         _gate_lines([r for r in results if not r.ok])
@@ -264,7 +307,7 @@ def cmd_status(args) -> int:
         print("  (none yet)")
     print()
 
-    if stage.needs_user:
+    if stage.needs_user and not _closed(st):
         print("!! THIS STAGE NEEDS INPUT FROM THE USER. Ask, then proceed.")
         print()
 
@@ -274,7 +317,7 @@ def cmd_status(args) -> int:
         print(f"  {flag} project/{o}")
     print()
 
-    if not args.brief:
+    if not args.brief and not _closed(st):
         card = stage.card_path()
         print(DASH)
         print(f"STAGE CARD  ({paths.rel(card)})")
@@ -371,7 +414,8 @@ def cmd_handoff(args) -> int:
     print("Missing outputs: "+(", ".join(missing)[:1500] or "none"))
     last=st.data.get("last_check",{})
     print("Previous check only (not rerun, not current certification): "+str(last.get("stage","none")))
-    for failure in last.get("failures",[])[:8]: print("  "+str(failure)[:300])
+    if last.get("stage") == stage.id:
+        for failure in last.get("failures",[])[:8]: print("  "+str(failure)[:300])
     print("Feedback: "+str(active or "none")+" "+revision.get("status",""))
     for item in [i for i in revision.get("items",[]) if i.get("status")!="done"][:12]:
         print("  "+str(item.get("id",item.get("item_id","?")))+": "+str(item.get("request",""))[:220])
@@ -382,13 +426,20 @@ def cmd_handoff(args) -> int:
             status="closed" if record.get("closed_at") else "open"
             print(f"Review {scope}: {record['id']} {status}; answer="+str((record.get("user_decision") or {}).get("value","pending")))
     print("Interpreter: "+sys.executable)
-    print("Next: "+("rework.py preflight -> scoped correction/check at this checkpoint" if active else "card -> required work -> check -> advance; review approvals need actual author words"))
+    if stage.index >= pipe.stage("S20_journal").index:
+        print("Recorded only: "+json.dumps(_completion_status(pipe,st,project),ensure_ascii=False))
+    print("Next: "+("rework.py preflight -> scoped correction/check at this checkpoint" if active else
+                    _closure(st,project) or "card -> required work -> advance; review approvals need actual author words"))
     print("Logs: "+str(st.dir/"processes")+"; original user data and accepted sources stay unchanged.")
     return 0
 
 
 def cmd_advance(args) -> int:
     pipe, st, proj = _load()
+    if _closed(st):
+        print(_closure(st,proj))
+        print(json.dumps(_completion_status(pipe,st,proj),ensure_ascii=False))
+        return 0
     from . import revision
     active = revision.active(proj)
     if active and active.get("schema_version") == 2:
@@ -434,6 +485,15 @@ def cmd_advance(args) -> int:
         return 2
 
     note = args.note
+    if stage.id == "S14_introduction":
+        from .sectionwriting import introduction_handoff
+        try:
+            summary = introduction_handoff(proj)
+        except (ValueError, OSError, KeyError, TypeError) as exc:
+            print(f"Introduction handoff unavailable: {exc}")
+            return 2
+        if summary:
+            note = "\n".join(filter(None, (note, summary)))
     if pipe.policy.get("handoff_required", True) and not note and not st.notes_for(stage.id):
         print("refusing to advance: no handoff note recorded for this stage.")
         print('  .venv/Scripts/python.exe tools/wf.py advance --note "what was produced, what was decided, what is still open"')
@@ -462,7 +522,8 @@ def cmd_advance(args) -> int:
         print(f"{stage.id} closed. now at {nxt.id} - {nxt.title}")
         print("\nnext:  .venv/Scripts/python.exe tools/wf.py status")
     else:
-        print(f"{stage.id} closed. pipeline complete.")
+        print(f"{stage.id} closed. " + _closure(st,proj))
+        print(json.dumps(_completion_status(pipe,st,proj),ensure_ascii=False))
     return 0
 
 

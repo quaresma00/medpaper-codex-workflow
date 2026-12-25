@@ -126,6 +126,13 @@ def begin(project, section, sources, *, scientific_reset=False):
             raise ValueError("Reset an unfinished baseline only inside the section's actual scientific revision")
     source_paths=_source_paths(project,sources)
     if path in source_paths: raise ValueError("The section is the output; declare its actual factual reading sources")
+    if rel==section_path("introduction"):
+        from . import readerfirst
+        if readerfirst.enabled(project):
+            closest = readerfirst.closest(project)
+            comparator = _safe_path(project, closest["fulltext"])[1]
+            if comparator not in source_paths:
+                source_paths.append(comparator)
     parameters={"schema":2,"status":"editing","original_sha256":_sha256(path),"facts_before":facts(text),
                 "paragraph_sha256":_fingerprints(text)}
     buildproof.record(project,path,[*source_paths,Path(__file__)],entrypoints=source_paths,tool=TOOL,parameters=parameters)
@@ -136,6 +143,44 @@ def _specific(value):
     if not isinstance(value, str): return False
     value=str(value or "").strip()
     return bool(re.search(r"[A-Za-z\u4e00-\u9fff]",value)) and not re.fullmatch(r"(?:ok|pass|todo|pending|checked|reviewed|passed|no changes|all correct)[.! ]*",value,re.I)
+
+
+def _clinical_scope(project, rel, text, review):
+    """Reject empty or interchangeable readings, leaving adequacy to real readers."""
+    from . import readerfirst
+    if not readerfirst.enabled(project):
+        return
+    clean = lambda s: " ".join(s.casefold().split()) if isinstance(s,str) else ""
+    readings = [clean(review.get(key)) for key in ("clinical_reading", "fact_readback")]
+    if any(len(value)<12 for value in readings) or readings[0]==readings[1]:
+        raise ValueError("Distinguish what readers learn from this section and what you verified against its sources")
+    if rel != section_path("introduction"):
+        return
+    quote = clean(review.get("quote"))
+    body = re.sub(r"^ {0,3}#{1,6}\s+.*$", "", text, flags=re.M)
+    if not quote or quote not in clean(body):
+        raise ValueError("Quote the gap in the Introduction prose, not a heading")
+    key = readerfirst.closest(project)["citekey"]
+    if not key or not re.search(r"(?<![\w.-])"+re.escape(key)+r"(?![\w-])", review["fact_readback"],re.ASCII):
+        raise ValueError("In fact_readback name the closest benchmark citekey and assess the actual remaining gap. Do not force a citation into the manuscript")
+
+
+def introduction_handoff(project):
+    """Carry measured values and the exact accepted gap forward without manual recounts."""
+    from . import readerfirst
+    if not readerfirst.enabled(project):
+        return ""
+    rel = section_path("introduction")
+    row = buildproof.load(project).get(rel,{})
+    params = row.get("parameters",{})
+    if row.get("tool") != TOOL or params.get("status")!="accepted" or row.get("sha256")!=_sha256(project/rel):
+        raise ValueError("Use the accepted current Introduction before handoff")
+    review = params["review"]
+    _clinical_scope(project,rel,(project/rel).read_text(encoding="utf-8"),review)
+    from .benchmarkmetrics import metrics_report
+    metrics = metrics_report(project,section="introduction")
+    return (f"Introduction — {metrics['words']['introduction']} comparable words, "
+            f"{metrics['introduction']} distinct cited sources. Gap — {' '.join(review['quote'].split())}")
 
 
 def _equivalent_wording(project, path, row, review, text):
@@ -205,6 +250,7 @@ def accept(project,section,review):
     if len(quote)<20 or normal(quote) not in normal(text): raise ValueError("Quote a real current section passage being medically interpreted")
     if not _specific(review.get("clinical_reading")) or not _specific(review.get("fact_readback")):
         raise ValueError("Explain the actual medical meaning and scientific read-back, including applicable design, uncertainty and limitations")
+    _clinical_scope(project,rel,text,review)
     from .medicalstyle import diagnose
     findings=diagnose(text,rel);resolutions=review.get("resolutions",{})
     if not isinstance(resolutions,dict): raise ValueError("Retained wording needs source-specific reasons")

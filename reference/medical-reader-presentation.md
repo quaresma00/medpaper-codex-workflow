@@ -15,8 +15,9 @@ story/display plan. Write from those verified facts, not by narrating the sequen
 For basic/omics work the scientific unit may be tissue, a sample or a public dataset: do not
 invent a clinical cohort or treatment implication to make the prose sound more medical.
 
-At S17/S22 and the independent S18/S24/S25 reading, first read the submitted narrative and
-displays without the backstage files. Explain the actual question, eligible unit/comparison,
+At S17/S22, any requested S24 pre-review and the S18/S25 independent readings, first
+inspect the main displays with just their legends, then the submitted narrative and
+supplements without the backstage files. Explain the actual question, eligible unit/comparison,
 principal finding and limits in the existing Reader comprehension section. If understanding
 requires a script, result-key dictionary or workflow history, locate and fix the missing
 explanation at its earliest source. Then consult evidence to verify that interpretation.
@@ -42,6 +43,41 @@ explanation at its earliest source. Then consult evidence to verify that interpr
 These are content/reader acceptance criteria, not an AI-authorship detector or a forbidden-
 word score. Automated diagnostics locate risks; substantive reading and actual figure/page
 inspection remain necessary. No numeric quality score or stock rewrite certifies a manuscript.
+
+### One independent reader, two perspectives
+
+For new v1.36 S12 and S18 reviews, use a clean context and the existing review start result.
+First share only `reader_task.displays`, the ID-to-file and caption paths. Do not supply
+the executor's expected answers, study notes, acceptance records or proposed comparator.
+View the actual main images at intended width with their legends, and the main tables
+with their titles and notes. Record the reader's first understanding, including uncertainty
+or an inability to tell. State who or what was counted, which groups and times are compared,
+the key contrast and denominators as applicable. For a flow diagram check what is nested,
+mutually exclusive or reused. For a continuous estimate identify the relevant sample,
+scale and reference instead of inventing a denominator. Do not force an interval or
+numeric annotation onto every panel.
+
+At S18 read the manuscript and supplements next and identify possible editorial concerns.
+Then supply the remaining frozen inputs to that same reviewer, keeping the first account.
+If the host provides all paths at once, instruct the reviewer to open the files in that
+order. Do not claim an unaided reading if prior access disclosed the intended answers.
+Check labels against the evidence, including the scope of exclusions, whether a percentage
+uses the same base as its neighbours, and whether the primary comparison can be found
+without external arithmetic. Use approved results for values and uncertainty. Reject
+subtraction of rounded values or mixing unlike denominators in a common stack.
+
+Keep this in the existing single fenced review JSON block. When `reader_task` is present
+add `reader_first`, an object keyed exactly by the assigned display IDs. Each value has
+`reading` (a concise unaided account) and `source_check` (the later evidence comparison,
+including any discrepancy). When `reader_task.compare_after_reading` is present include
+`plan_challenge` with that `citekey`, a real `locator`, one short exact `quote` from the
+registered full text and the reviewer's `comparison`. Use a passage of at least 20 characters.
+S12 challenges whether the scientific comparison and displays address the question.
+S18 examines how well the closest study explains the need, unresolved question and reader
+implications. Justify meaningful departures. Identify concrete deficiencies in the review
+prose with the usual finding IDs and dispositions. The JSON does not resolve a finding.
+For a focused update only address assigned changes and newly exposed risks. No extra report,
+reviewer or duplicate independent round is needed.
 
 General basis checked 2026-10-30: [ICMJE manuscript preparation](https://www.icmje.org/recommendations/browse/manuscript-preparation/preparing-for-submission.html)
 supports research-appropriate organization and interpreting tables/figures with their legends;

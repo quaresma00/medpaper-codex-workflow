@@ -8,6 +8,11 @@ After each section draft, including Abstract, use `section_writing.py begin/acce
 At assembly read continuity, terminology, repetitions and cross-references; do not perform
 a second wholesale rewrite of already polished sections. A local defect returns only its
 true section/source and dependants through the existing revision batch.
+Measure the assembled text with `tools/manuscript/benchmark.py metrics`. Read the
+closest comparator against the current paper before accepting the original plan.
+For each `attention` key, resolve a real gap or carry forward one evidence-specific
+`range_deviations` decision in executor acceptance. A count alone cannot justify padding
+or an incomplete argument. Reuse existing relevant section readings.
 
 Bind numeric Abstract findings under `reference/numeric-claims.md`. The assembler carries
 matching Abstract/Results bindings to full-manuscript mappings without printing them in prose.

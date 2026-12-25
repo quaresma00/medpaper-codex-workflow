@@ -51,13 +51,16 @@ def main() -> int:
             rounds.save(project, record)
             print(json.dumps({"round": record["id"], "mode": record["mode"], "review_kind":record.get("review_kind","independent"), "reader_copies": copies,
                               "report_destination":record.get("report_destination"),
+                              "reader_task":record.get("reader_task"),
                               "reviewed_artifacts": record["reviewed_artifacts"],
                               "deleted_since_previous": record["deleted_since_previous"]}, ensure_ascii=False, indent=2))
         elif args.command == "restart":
             record = rounds.restart(project, args.scope, args.why or "")
             record["reader_copies"] = {}
             rounds.save(project, record)
-            print(json.dumps({"round": record["id"], "reviewed_artifacts": record["reviewed_artifacts"]}, indent=2))
+            print(json.dumps({"round": record["id"], "mode": record["mode"], "reader_task":record.get("reader_task"),
+                              "report_destination":record["report_destination"],
+                              "reviewed_artifacts": record["reviewed_artifacts"]},ensure_ascii=False,indent=2))
         elif args.command == "prepare-revalidation":
             record = rounds.prepare_revalidation(project, args.scope)
             print(json.dumps({"round": record["id"], "reviewed_artifacts": record["revalidation_request"]["inputs"],

@@ -26,7 +26,7 @@ def main():
         verify_engine(Path(__file__).resolve().parents[1])
         if args.command=="start":
             record=earlyreview.start(project,args.executor_id,reconsider=args.reconsider,why=args.why)
-            print(json.dumps({key:record.get(key) for key in ("id","input_schema","report_destination","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},ensure_ascii=False,indent=2))
+            print(json.dumps({key:record.get(key) for key in ("id","input_schema","report_destination","reader_task","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},ensure_ascii=False,indent=2))
         elif args.command=="attach":
             if not args.report: raise ValueError("Supply the actual independent report")
             record=earlyreview.attach(project,args.report)

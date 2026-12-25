@@ -41,6 +41,10 @@ def inputs(project: Path, scope: str, *, protocol_context: bool | None = None, e
             early=json.loads((project/earlyreview.RECORD).read_text(encoding="utf-8"))
             for rel in (earlyreview.RECORD,early["report"]["path"]):
                 files[rel]=_sha256(_safe_path(project,rel)[1])
+            from . import readerfirst
+            if readerfirst.enabled(project):
+                comparator = readerfirst.closest(project)
+                files[comparator["fulltext"]] = comparator["sha256"].upper()
         return dict(sorted(files.items()))
     if scope != "package":
         raise ValueError("unknown review scope")
@@ -128,6 +132,9 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
     if (scope=="manuscript" and version_tuple(pin)>=(1,35,0) and mode!="delta"
             and "07_manuscript/full_manuscript.md" in selection):
         record["clinical_reading_required"]=True
+        if version_tuple(pin)>=(1,36,0):
+            from . import readerfirst
+            record["reader_task"]=readerfirst.assignment(project,current)
     record["report_destination"]=f".wf/review_inbox/{record['id']}.md"
     if record["schema_version"] >= 5:
         from .reviewguard import snapshot
@@ -164,7 +171,7 @@ def prepare_revalidation(project: Path, scope: str) -> dict:
     return record
 
 
-def verify_clinical_reading(project,bodies):
+def verify_clinical_reading(project,bodies,require_intro=False):
     """Anchor the existing clinical critique to the manuscript, without scoring judgment."""
     from .manuscript_scope import chapters
     text=(project/"07_manuscript/full_manuscript.md").read_text(encoding="utf-8")
@@ -175,6 +182,11 @@ def verify_clinical_reading(project,bodies):
     if not any(normalize(q) in passage and len(normalize(q).split())>=4
                for passage in discussion for q in quotes):
         raise ValueError("Reader comprehension needs a quoted passage from the actual Discussion and a clinical interpretation")
+    if require_intro:
+        intro=[normalize(text[content:end]) for h,_,content,end in chapters(text) if h=="introduction"]
+        if not any(normalize(q) in passage and len(normalize(q).split())>=4
+                   for passage in intro for q in quotes if not any(normalize(q) in d for d in discussion)):
+            raise ValueError("Quote a distinct current Introduction passage in Reader comprehension and assess the clinical need and gap")
     if normalize(critique)==normalize(bodies.get("Medical presentation","")):
         raise ValueError("Give display-specific clinical findings separately from the argument critique")
 
@@ -212,7 +224,9 @@ def attach(project: Path, scope: str, report: Path, *, revalidation: bool = Fals
     from .reviewfindings import sections
     bodies=sections(text)
     if record.get("clinical_reading_required") and not revalidation:
-        verify_clinical_reading(project, bodies)
+        from . import readerfirst
+        verify_clinical_reading(project, bodies,require_intro=bool(record.get("reader_task")))
+        readerfirst.verify(record.get("reader_task"),evidence[0],project)
     for heading in headings:
         if len(bodies.get(heading, "")) < 80:
             raise ValueError(f"review needs substantive {heading} findings")

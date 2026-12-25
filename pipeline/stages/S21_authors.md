@@ -1,5 +1,12 @@
 # S21 - Collect authors and administrative statements
 
+Read the actual current statement rules, including placements outside end matter. Check
+each author fact and applicable required detail against its evidence. Distinguish ethics
+approval, consent to participate and publication consent. Verify funding roles, conflicts,
+contributions, permissions and access terms when applicable. Do not turn missing facts into
+negative statements or generate a blank Acknowledgements section. Use the journal-adaptation
+guide for details, locations and author-controlled tasks.
+
 Declaration names/order follow the chosen journal's explicit requirements; where silent,
 use the relevant medical convention and already-read comparator papers, not a universal
 engineering template. Do not invent administrative facts or unrequested disclosures.
@@ -44,7 +51,7 @@ If the current guide requires declarations on the title page, cite its exact req
 at `submission_layout.evidence.title_page_statements` before sealing the journal profile.
 Under `submission_layout.title_page_statements` select fields in guide order, for example
 `{"heading":"Declarations","fields":[{"field":"funding","label":"Funding"},{"field":"conflicts","label":"Competing interests"}]}`.
-Omit `heading` for inline labels. Use confirmed plain text in `author_info.json` and the
+Labels are inline. Include a parent `heading` only when the guide requires one. Use confirmed plain text in `author_info.json` and the
 same text under the corresponding heading in `integration/statements.md`. Resolve missing,
 duplicated or conflicting declarations at S21. Never retype selected fields in
 `title_page_fields`. The builder places them only on the separate page when one is required,
@@ -52,9 +59,8 @@ otherwise on the nonblinded title page in the manuscript. Blinding alone does no
 copying every declaration. Check that other required placements are covered and the anonymous
 manuscript, supplements, comments and metadata do not reveal author identities.
 
-If the chosen journal requires administrative declarations in the manuscript file, merge them
-into the integration manuscript's existing Declarations and Statements section between Discussion and References;
-otherwise package administrative facts separately. Keep the centralized Abbreviations subsection
+Route each statement to the required location. Merge end matter into the existing section
+between Discussion and References. Upload a separate file only when the guide requires one. Keep the centralized Abbreviations subsection
 in the manuscript, and respect author blinding for administrative content. Do not move Keywords,
 References or Figure legends, or duplicate the Declarations and Statements heading.
 

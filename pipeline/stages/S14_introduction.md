@@ -21,13 +21,17 @@ gap-to-objective argument before writing, then read it without the literature no
    3. What is not established - the specific gap, narrow enough to be closable by this
       study. This is the sentence the reviewer tests the whole paper against.
    4. The objective. One sentence, matching `protocol_final.md` word for word in substance.
+   Compare the closest study's actual question, population and result with the proposed gap.
+   Spell out the consequence of the unanswered question. Check that its evidence supports
+   that consequence, since service volume alone need not establish burden or harm.
+   The project range can be met even when this explanation is missing. Repair the argument
+   using verified sources, retrieving only genuinely missing support. Keep justified brevity.
 2. Write `project/07_manuscript/introduction.md`. Cite with pandoc markers `[@key]`, keys
    from `refs.bib` only.
 3. Bind the benchmark's Introduction argument roles to exact cited passages, assess evidence
    coverage and inspect the range diagnostically. Never pad or reduce a gate target:
 ```
-.\.venv\Scripts\python.exe tools/manuscript/benchmark.py metrics
-.\.venv\Scripts\python.exe tools/wf.py check
+.\.venv\Scripts\python.exe tools/manuscript/benchmark.py metrics --section introduction
 ```
    Later journal-specific limits apply only to the integration copy, not this scientific master.
 
@@ -49,8 +53,13 @@ gap-to-objective argument before writing, then read it without the literature no
 ## Close
 Complete the section-local medical edit before closing: `section_writing.py begin`, then read
 and edit the actual Introduction against its objective and verified literature, then `accept`.
+In the existing reading use `quote` for the exact gap sentence, `clinical_reading` for
+the medical consequence and `fact_readback` for the closest comparator's citekey and
+why the gap remains. This backstage attribution does not mandate citing an unrelated
+paper in prose. Address unusual measures here and reuse the reason at S17.
+For v1.36 studies, advance appends the measured word and reference counts and gap automatically.
 Do not defer generic language cleanup or claim-evidence repair to the assembled manuscript.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py advance --note "introduction drafted; <n> words, <k> refs; gap sentence: <quote it>"
+.\.venv\Scripts\python.exe tools/wf.py advance --note "<actual editorial decision and remaining limitations>"
 ```

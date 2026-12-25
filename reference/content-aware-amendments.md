@@ -32,8 +32,9 @@ Read for post-freeze edits, S20-S25 production, author final copies or engine mi
 
 ## Preserve approval for proven presentation changes
 
-Initial S19/S24 review and real scientific changes still require actual independent review
-and explicit user approval. Do not manufacture the first approval. For a version already
+Keep S18 independent review and S19 author confirmation for the scientific manuscript.
+S24 is author review, followed by S25 independent audit after confirmation. Never
+manufacture a first approval or carry it across a scientific change. For a version already
 approved/frozen, a source-owned presentation revision uses `rework.py batch --sealed`,
 `check`, `mark` and `close`; no extra review round, S19 rewind or confirmation. Report the
 actual changes once. The active batch blocks advancing while validation is pending.
@@ -43,6 +44,28 @@ Use `journal-format` for a same-journal rule/CSL/heading/spelling/layout correct
 derived journal workspace only and requires its actual journal decision and normal package
 review, not new scientific analysis or an automatic complete-stage replay. Do not use a
 format kind to change journal identity or research facts.
+
+### Classify the change before rebuilding
+
+Use `tools/rework.py preflight` to check scope and `tools/rework.py classify` to investigate
+differences. Separate items by source. Do not label a journal-format, title-page-or-statements
+or word-format-only correction as scientific to get past a failed check.
+
+- A local CSL correction is an administrative `journal-format` item. For an added supplement
+  number, keep the bibliography entry intact except for the missing issue notation. The
+  comparator needs a unique article match, valid local PubMed proof, its own original XML
+  issue, and the corresponding year and volume in that reference. A different paper's issue
+  cannot supply the evidence. Changing citation identity requires reference review.
+- Use `title-page-or-statements` for a declaration. A change between recognized no-conflict
+  phrases can retain approval only when exactly one labelled statement matches the unchanged
+  author fact in meaning. Still verify the actual journal wording and location. Missing or
+  changed facts require S21 reconciliation and S24 confirmation. List
+  `00_input/author_info.json` as an affected source before sealing if the facts will change.
+  A clinical negation elsewhere remains subject to the scientific checks.
+- If this round needs a fresh journal polishing snapshot, run
+  `tools/text/polish.py snapshot --new-round` after sealing and **before** editing. The
+  copied sources and extracted facts must match this round's pre-edit baseline. Never
+  reset a failed comparison by taking a second snapshot in the same round.
 
 The batch keeps a pre-edit content snapshot. At `check`, unchanged canonical text/Office
 content permits presentation classification. Word order, quantities, units, identifiers,
@@ -79,6 +102,23 @@ inventory reconciliation, not an automatic no-facts shortcut. Preserve user mate
 the user's request actually authorizes its removal. Drift diagnostics report all locations.
 
 ## Deterministic builds and honest provenance
+
+For task-owned pagination repairs, preserve the managed DOCX in `08_submission/bundle/`.
+Edit a separate copy under `project/temp/`. Close Word and use the original build kind and
+style input with actual filesystem paths from the workflow root:
+
+```text
+tools/manuscript/build_docx.py finalize --kind <build-kind> --style-config <recorded-style> --output <managed-docx> --layout-copy <repaginated-copy.docx>
+```
+
+Omit `--layout-copy` only to clean the unchanged managed output. At S24/S25 seal a scoped
+layout batch covering S23 first. The tool checks the original output, current sources and
+journal context, cleans a temporary candidate, and compares text, cells, protected fields,
+relationships, media and document properties. It binds the final bytes to the original
+build inputs and updates the active round. If the managed file already differs from its
+receipt, preserve it and reconcile the edits. Use the author-return procedure above for
+author copies. After successful cleanup render the final bytes, inspect the affected pages,
+then bind the baseline and derived portal values. Cleanup alone grants no approval.
 
 Managed DOCX/XLSX writes normalize ZIP timestamps and known core-properties timestamps.
 Clinical dates, authors, cell values, image bytes and arbitrary JSON date fields are NOT

@@ -11,10 +11,10 @@ LEDGER = ".wf/presentation_deltas.json"
 PROTECTED = ("02_data/", "03_analysis/", "06_refs/")
 
 
-def text(path: Path) -> str:
+def text(path: Path, *, paragraph_breaks=True) -> str:
     if path.suffix.lower() == ".docx":
         from .buildproof import content_parts
-        return "\n".join(content_parts(path))
+        return "\n".join(content_parts(path, paragraph_breaks=paragraph_breaks))
     if path.suffix.lower() == ".xlsx":
         from openpyxl import load_workbook
         workbook = load_workbook(path, read_only=True, data_only=False)
@@ -83,6 +83,8 @@ def snapshot(project: Path, files: dict) -> dict:
             row = {"sha256": digest}
             if path.suffix.lower() in {".md", ".txt", ".xlsx", ".docx"}:
                 row["text"] = text(path)
+                if path.suffix.lower() == ".docx":
+                    row["paragraph_breaks"] = True
             from .determinism import content_sha256
             row["container"] = content_sha256(path)
             output[rel] = row
@@ -97,13 +99,22 @@ def classify(project: Path, revision: dict, *, current=None, reference_problems=
         from .revision import snapshot as current_files
         current = current_files(project)
     changed = sorted(rel for rel in set(baseline) | set(current) if baseline.get(rel) != current.get(rel))
-    reasons, uncertain = [], []
+    reasons, uncertain, author_changes = [], [], []
+    from . import presentationevidence as evidence
+    snapshot_error = evidence.snapshot_problem(project, revision, baseline, current, changed)
+    if snapshot_error:
+        reasons.append(snapshot_error)
     from .evidence import reference_evidence, reference_renewal_problems
     if reference_problems is None:
         reference_problems = reference_renewal_problems(project, baseline, current)
     reasons.extend(reference_problems)
     from .determinism import content_sha256
     for rel in changed:
+        if rel.startswith(evidence.PRE):
+            continue  # Checked against this round's actual pre-edit files above.
+        if rel == evidence.AUTHOR:
+            author_changes.append(f"{rel}: author facts changed. Reconfirm affected facts and the package at S21/S24.")
+            continue
         if reference_evidence(rel):
             # Only validated same-source retrieval/verification events are renewable.
             # Library, exports, registered full text and source claims stay protected.
@@ -121,16 +132,17 @@ def classify(project: Path, revision: dict, *, current=None, reference_problems=
         if "text" not in old:
             uncertain.append(rel); continue
         prior = _comparison_text(old["text"], path)
-        new = _comparison_text(text(path), path)
+        new = _comparison_text(text(path, paragraph_breaks=old.get("paragraph_breaks", False)), path)
+        if rel.startswith(("08_submission/integration/", "08_submission/bundle/")) and path.suffix.lower() in {".md", ".docx"}:
+            prior, new, issue = evidence.compare(project, rel, prior, new, baseline, current)
+            if issue:
+                author_changes.append(issue)
         before_text, after_text = canonical(prior, project), canonical(new, project)
         if before_text == after_text: continue
         if path.suffix.lower() in {".md",".txt"} and canonical(without_adjacent_duplicates(prior),project)==canonical(without_adjacent_duplicates(new),project): continue
         if _quantities(before_text) != _quantities(after_text):
             reasons.append(f"{rel}: quantitative expression, sign, scale or unit changed")
             continue
-        if path.suffix.lower() == ".docx":
-            # A digest cannot determine scientific equivalence of rewritten Word text.
-            uncertain.append(rel); continue
         if path.suffix.lower() == ".xlsx":
             reasons.append(f"{rel}: cell identities, values, units or number formats changed"); continue
         from .checks.numbers import NUM_RE
@@ -155,8 +167,9 @@ def classify(project: Path, revision: dict, *, current=None, reference_problems=
                 and review.get("verdict") == "UNCHANGED_SCIENCE"
                 and all(len(str(review.get(key, "")).strip()) >= 40 for key in sections)):
             uncertain = []
-    return {"class": "scientific" if reasons else "needs_executor_meaning_review" if uncertain else "presentation",
-            "reasons": reasons, "needs_review": uncertain, "changed": changed}
+    return {"class": "scientific" if reasons else "author_confirmation_required" if author_changes else
+                     "needs_executor_meaning_review" if uncertain else "presentation",
+            "reasons": reasons + author_changes, "needs_review": uncertain, "changed": changed}
 
 
 def entries(project: Path) -> list:

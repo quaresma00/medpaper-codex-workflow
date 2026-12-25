@@ -91,6 +91,16 @@ class Receipts:
         if spec.get("check") not in INPUTS or spec.get("live", False):
             return None
         patterns = list(INPUTS[spec["check"]])
+        if spec["check"] in {"medical_benchmark","literature_coverage"}:
+            from .benchmark import SCIENCE, JOURNAL, dossier, observed_inputs
+            layer = spec.get("layer","science")
+            if layer=="journal":
+                patterns.extend((JOURNAL, "08_submission/integration/*.md","08_submission/target_journal.json",
+                                 "08_submission/submission_requirements.json"))
+            if spec["check"]=="medical_benchmark" and (self.project/(JOURNAL if layer=="journal" else SCIENCE)).is_file():
+                doc = dossier(self.project,layer)
+                patterns.extend(observed_inputs(doc))
+                patterns.extend(s["cache_file"] for s in doc.get("comparator_selection",{}).get("searches",[]))
         # All path overrides are included, not only their default locations.
         patterns.extend(v for k, v in spec.items() if isinstance(v, str) and
                         (k == "path" or k.endswith("_path") or k in {"manifest", "style"}))

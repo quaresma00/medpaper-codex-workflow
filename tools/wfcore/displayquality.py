@@ -113,6 +113,9 @@ def panel_problems(svg: Path, entry: dict) -> list[str]:
 
 
 def production_problems(project: Path, kind: str) -> list[str]:
+    from . import readerfirst
+    read_main = readerfirst.enabled(project)
+    readings = {}
     plan = load(project, "01_protocol/artifact_plan.json")
     reviews = load(project, "01_protocol/display_review.json").get("final_reviews", {})
     groups = ("main_tables", "supp_tables") if kind == "table" else ("main_figures", "supp_figures")
@@ -131,8 +134,13 @@ def production_problems(project: Path, kind: str) -> list[str]:
             except (OSError, ValueError):
                 problems.append(f"{key}: bind the actual rendered image/page used for medical reading")
             for field in ("reader_explanation", "layout_and_style"):
-                if not str(row.get(field, "")).strip() or str(row[field]).strip().casefold() in {"pass", "checked", "ok", "todo", "pending"}:
+                if not isinstance(row.get(field),str) or not row[field].strip() or row[field].strip().casefold() in {"pass", "checked", "ok", "todo", "pending"}:
                     problems.append(f"{key}: describe concrete {field} from the production render")
+            if read_main and group.startswith("main_"):
+                account = " ".join(str(row.get("reader_explanation", "")).casefold().split())
+                if account in readings:
+                    problems.append(f"{key}: duplicate of {readings[account]}. Read this display's actual comparison, unit and scope against its source")
+                readings[account] = key
             if row.get("verdict") != "PASS": problems.append(f"{key}: resolve real display defects before Results writing")
             if kind == "table":
                 from openpyxl import load_workbook

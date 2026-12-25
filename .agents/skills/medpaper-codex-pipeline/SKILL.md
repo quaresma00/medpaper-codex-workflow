@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.35.0"
+  version: "1.36.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -22,6 +22,8 @@ At S03 show the actual ethics and informed-consent options to the user separatel
 source. Reuse answers while applicable. Resolve anonymity from the selected journal's
 current instructions at every new submission or transfer.
 For S20-S25/transfer use reference/journal-adaptation.md and the exact current context.
+Read all declaration policies, run journal.py declarations, and reconcile each applicable
+clause with author facts and its actual final location. Keep portal and author tasks separate.
 Retain full-data acquisition, genuine PubMed/result provenance, actual visual QA and independent
 review; never fabricate evidence or bypass integrity gates. Scientific approval is exactly
 我确认这一版 for current files. R remains the new-medical-figure default. Public registration

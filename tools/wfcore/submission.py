@@ -77,6 +77,30 @@ def docx_sections(path: Path, aliases: dict | None = None) -> tuple[str, dict[st
     return title, {key: "\n".join(value) for key, value in collected.items()}, "\n".join(all_text)
 
 
+def scope_totals(rule, counts, all_visible, rules):
+    """Bound an unresolved count without silently choosing the smaller interpretation."""
+    include = rule["include_sections"]
+    if len(set(include)) != len(include):
+        raise ValueError("Duplicate word-count sections")
+    main = sum(counts[k] for k in include)
+    if rule.get("scope_status","explicit") == "explicit":
+        return main, None
+    if rule.get("scope_status") != "ambiguous":
+        raise ValueError("Word-count scope must be explicit or ambiguous")
+    exclude = rule.get("broad_exclude_sections", [])
+    if (not isinstance(exclude, list) or len(set(exclude)) != len(exclude)
+            or set(include) & set(exclude) or not set(exclude) <= set(counts)):
+        raise ValueError("Use only actual, distinct, explicitly excluded sections outside the main scope")
+    broad = all_visible - sum(counts[k] for k in exclude)
+    if broad < main:
+        raise ValueError("Inconsistent word-count scopes")
+    cap = rules["main"]
+    if (cap["status"] == "required" and cap.get("basis","explicit") == "explicit"
+            and cap.get("value") is not None and main <= cap["value"] < broad):
+        raise ValueError(f"Word count {main}–{broad} straddles the limit {cap['value']}. Resolve the official scope or portal count before claiming compliance.")
+    return main, broad
+
+
 def build_portal(project: Path) -> dict:
     from .journalcontext import guard
     guard(project)
@@ -103,9 +127,15 @@ def build_portal(project: Path) -> dict:
     if missing:
         raise ValueError("word-count sections missing from final DOCX: " + ", ".join(missing))
     counts = {name: word_count(text) for name, text in sections.items()}
-    main_words = sum(counts[name] for name in include)
+    main_words, broad = scope_totals(rule, counts, word_count(full_text), rules)
     abstract_words = counts.get("Abstract", 0)
-    errors = compare({"main":main_words,"abstract":abstract_words},rules)
+    actual = {"main": main_words, "abstract": abstract_words}
+    if rules["references"]["value"] is not None:
+        from .declarations import active
+        if active(project, requirements):
+            from .benchmarkmetrics import _word_content, _word_counts
+            actual["references"] = _word_counts(_word_content(manuscript, project))["main_total"]
+    errors = compare(actual, rules)
     if errors:
         raise ValueError("final DOCX: "+"; ".join(errors))
     facts = load(project, AUTHOR_FACTS)
@@ -134,8 +164,15 @@ def build_portal(project: Path) -> dict:
         "uploads": [{"role": item["role"], "file": item["file"]} for item in manifest["items"]
                     if item.get("upload", True)],
     }
+    if broad is not None:
+        payload["word_counts"]["broad_upper_bound"] = broad
+        count_basis["scope"]["broad_exclude_sections"] = rule.get("broad_exclude_sections", [])
+    from .declarations import portal_fields
+    extra = portal_fields(requirements, facts)
+    if extra:
+        payload["portal_declarations"] = extra
     from .journalrules import advisories
-    warnings = advisories({"main": main_words, "abstract": abstract_words}, rules)
+    warnings = advisories(actual, rules)
     if warnings:
         payload["advisories"] = warnings
     return payload

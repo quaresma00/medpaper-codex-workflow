@@ -14,12 +14,20 @@ def main():
     parser.add_argument("command", choices=["verify", "seal", "metrics", "accept", "style"])
     parser.add_argument("--project", type=Path)
     parser.add_argument("--layer", choices=["science", "journal"], default="science")
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--section", choices=["introduction", "methods", "results", "discussion", "supplementary"],
+                       help="Metrics for this drafting section only, even when an older assembly exists")
+    scope.add_argument("--comparator", help="Measure a registered full text by citekey (structured JATS)")
     parser.add_argument("--review", type=Path, help="Executor-authored findings, not automatically generated PASS")
     parser.add_argument("--final", action="store_true", help="Bind actual final journal uploads, not only integration prose")
     parser.add_argument("--limit",type=int,default=12,help="style diagnostics to show; full reading remains mandatory")
     parser.add_argument("--offset",type=int,default=0)
     args = parser.parse_args(); project = (args.project or project_dir()).resolve()
     try:
+        if args.final and (args.layer != "journal" or args.command not in {"accept", "metrics", "style"}):
+            raise ValueError("--final needs --layer journal and metrics, style or accept")
+        if (args.section or args.comparator) and (args.command != "metrics" or args.final):
+            raise ValueError("--section and --comparator require non-final metrics")
         if args.command=="style":
             from wfcore.medicalstyle import scan
             if args.limit<1 or args.offset<0: raise ValueError("Use positive limit and nonnegative offset")
@@ -28,7 +36,13 @@ def main():
             print(json.dumps({"total":len(issues),"shown":len(selected),"offset":args.offset,"issues":selected,
                               "meaning":"Risk prompts, not a blacklist or semantic/visual PASS; inspect actual figures."},ensure_ascii=False))
         elif args.command == "seal": benchmark.seal(project, args.layer); print("Benchmark plan sealed before writing/production")
-        elif args.command == "metrics": print(json.dumps(benchmark.citation_metrics(project)))
+        elif args.command == "metrics":
+            if args.comparator:
+                from wfcore.benchmarkmetrics import registered_metrics
+                result = registered_metrics(project, args.comparator)
+            else:
+                result = benchmark.metrics_report(project, args.layer, args.final, args.section)
+            print(json.dumps(result, ensure_ascii=False))
         elif args.command == "verify":
             problems = benchmark.verify_benchmark(project, args.layer)
             if problems: raise ValueError("; ".join(problems[:8]))
@@ -42,7 +56,7 @@ def main():
             if not args.review: raise ValueError("Supply actual executor review findings with --review")
             if args.final and args.layer != "journal": raise ValueError("--final is journal upload acceptance only")
             row = json.loads(args.review.read_text(encoding="utf-8"))
-            row["acceptance_version"] = 3
+            row["acceptance_version"] = 4
             row = benchmark.bind_display_findings(project, row, args.layer, args.final)
             row.update(inputs=benchmark.acceptance_inputs(project, args.layer, final=args.final,report=row), final_outputs=args.final)
             destination = project / benchmark.acceptance_rel(args.layer, args.final); guard_outputs(project, [destination])

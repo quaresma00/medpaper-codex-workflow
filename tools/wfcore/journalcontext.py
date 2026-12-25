@@ -116,6 +116,9 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
                    "context_id": digest({"identity": ident, "attempt": attempt}), "created_at": now(),
                    "scientific_freeze_id": freeze["freeze_id"], "sources": {}, "assets": {},
                    "previous_archive": archive.relative_to(project).as_posix() if archive_created else None}
+        from .state import version_tuple
+        if State(project).exists() and version_tuple(str(State(project).load().data.get("pipeline_version", "0"))) >= (1,36,0):
+            payload["declaration_schema"] = 1
         for path in (project/TARGET,project/CONTEXT): writes[path]=None
         atomic_json(project / TARGET, {**target, **ident})
         atomic_json(project / CONTEXT, payload)

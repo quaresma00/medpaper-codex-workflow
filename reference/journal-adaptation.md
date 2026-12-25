@@ -147,12 +147,69 @@ Illustrative shape, using actual source evidence and values in the study:
 | `uploads` | `value` exactly the actual `required_upload_roles`; actual files/source declarations |
 | `figure` | `roles`, lowercase accepted `formats`, optional actual `min_dpi`; actual file format/raster DPI |
 | `csl` / `template` | captured asset `path`, upload `roles`; exact asset must appear in real build receipt |
+| `declaration` | one confirmed field and actual destination, as below |
 | `manual` | actual upload `roles`; real rendered inspection for structure, detailed references, placement, statements or other unsupported automatic clauses |
 
 Split independent requirements: one font row cannot represent all layout instructions.
 The validator cannot prove complete semantic extraction. The executor must read and implement
 all applicable clauses. Unsupported requirements need an actual scoped correction/inspection,
 never an invented automatic PASS. Honor genuinely allowed free-format initial submissions.
+
+## Declarations from the official clause to the actual output
+
+At S20 read the current article instructions in the native browser, including linked policies,
+title page, manuscript order, end matter, forms and observed portal fields. Capture those pages.
+Use `tools/journal.py declarations` to locate leads, then `--field funding --full` or
+`tools/journal.py show --source <id> --find <term>` to inspect context. Read the whole section.
+Search terms do not decide applicability or establish that every linked policy was obtained.
+Resolve each detected source/field and add requirements missed by search. Read all occurrences
+for distinct placements, wording and exceptions. A generic statements row cannot cover them.
+Retain a specific reason for silence or inapplicability, never waive required text for convenience.
+
+Example of one `guide_rules` entry. Use only fields, labels and order actually required.
+
+```json
+{"id":"statement.data","topic":"statements","status":"required","source_id":"<captured id>",
+ "quote":"<actual clause from this article's current instructions>","locator":"<heading or page>",
+ "check":{"type":"declaration","field":"data_availability","at":"end_matter",
+          "label":"Data availability","order":2,"details":["repository_name"]}}
+```
+
+- Use separate rows for each required destination. Values of `at` are `title_page`, `methods`,
+  `end_matter`, `cover_letter`, `statements` (separate upload), `portal` and `author` (only
+  `ai_use`, controlled by the author). Never draft or solicit disclosure wording. Portal tasks
+  and author-only items stay PENDING outside local checks. A signed form or non-DOCX item uses
+  a `manual` check with the field, actual upload roles, reason and current rendered inspection.
+- Use the exact field key in `00_input/author_info.json`. The text must include any required
+  `details`, specified as separate keys for confirmed strings or lists of strings. Check the
+  factual scope in plain language. Ethics approval, informed consent and publication consent
+  are separate decisions. Verify any committee, identifiers, author roles, grant and sponsor
+  details, data access route, licensing and restrictions that apply. Do not invent negatives.
+- Give the actual `label` for the title page, end matter and standalone statements. Use
+  `order` only for explicit order within one location. A location without a dedicated label
+  such as Methods needs the confirmed sentence in context. If different wording in a source
+  obscures the field, explain in `evidence_note`. Set `included:true` for an elected optional
+  statement to inspect its final placement. An unspecified or inapplicable decision still
+  identifies the field in `check` and gives the reason on the rule.
+- For the title page also configure `submission_layout.title_page_statements` and its source
+  evidence before seal. At S21 put labelled text once in `integration/statements.md` for
+  title-page, standalone and end-matter uses. Reuse it only at the required destinations.
+  Never substitute Acknowledgements for all declarations unless a required clause names this
+  grouping and its check records `group_heading` matching that heading. Actual thanks require
+  a real contribution and applicable permission. An empty heading is not a negative statement.
+- At S22 verify Methods and end matter in the integrated manuscript. S23 reads the actual
+  manifest uploads by role and section. Check real pages for hierarchy, wording and meaning.
+  S25 reconciles findings with current policy within the same independent audit. Keep a
+  required user decision distinct from a missing file or portal task even after local closure.
+
+For a mandatory main limit set `word_count.scope_status` to `explicit` or `ambiguous`,
+with source and `include_sections`. With ambiguous scope, specify only proven exclusions
+in `broad_exclude_sections`. The upper bound includes all other visible body text. Resolve
+a boundary-crossing difference from official instructions or observed portal before handoff.
+Do not use comparable narrative counts as official word totals. For a manuscript reference
+`csl` or `manual` rule, list only explicitly mandated `reference_fields` among `volume`,
+`supplement`, `issue_only`, `elocation`. Check warnings against the actual entry and source.
+A nonunique title/DOI match needs inspection, never a guessed correction.
 
 ## Author page, display positions and supplemental filenames
 

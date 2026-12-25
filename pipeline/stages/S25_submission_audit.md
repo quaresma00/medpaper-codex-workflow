@@ -1,5 +1,12 @@
 # S25 - Independent final reader, editor and journal-compliance audit
 
+In the existing first reading, explain the primary comparison and denominator directly
+from each main display and legend. Then compare with the paper and closest applicable example.
+Check the current official clauses against actual placement and substance of each declaration,
+including required details, empty headings and duplicate labels on the rendered pages. Separate
+local defects, author-only actions, portal actions and actual submission. Recheck only affected
+items on a scoped repair. Closed preparation alone never warrants a new audit.
+
 For an initially approved package or changed science, obtain the actual explicit S24 author
 request/acceptance and verify its exact frozen upload version. Give exactly one independent
 reviewer the actual files, current official instructions and neutral questions. It reads as
@@ -25,10 +32,7 @@ Use full details for report schemas, freeze verification, closure and author-fin
 
 ## Full procedure, read once when needed
 `reference/stage_details/S25_submission_audit.md` (`tools/wf.py card S25_submission_audit --details`).
-On first execution read the applicable detailed procedure; later local corrections reuse
-already-read guidance and go directly to affected owner rules. After compaction use
-`tools/wf.py handoff`, then retrieve only missing context. The actual gates remain unchanged.
-`reference/structural-quality.md` v1.17 explains runtime fixes and preserved boundaries.
+Read once. Resume with `wf handoff` and reuse guidance for scoped changes.
 
 ## Outputs
 - `08_submission/independent_submission_audit.md`
@@ -41,9 +45,8 @@ read-only attributes immediately before actual upload; preview working copies mu
 replace the release.
 
 ## Close
-Run `tools/wf.py advance --note "<actual completed work>"`; it checks the stage before advancing.
-Use `wf check` to diagnose failures, or the active scoped revision check for local corrections. Stages are not turn boundaries.
-Review stages still require the real author statement; generic continuation is not approval.
+Run `tools/wf.py advance --note "<actual work>"` for gates. Diagnose with `wf check`.
+Continue until explicit author input is required.
 
 ## Discussion reading
 

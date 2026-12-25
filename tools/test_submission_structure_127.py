@@ -102,7 +102,7 @@ class SubmissionStructureTests(unittest.TestCase):
         settings["evidence"]={key:{"status":"required","source_id":jc.digest(self.target["guidelines_url"])[:16],
                                    "quote":quotes[key],"locator":"Synthetic instruction"} for key in values}
         self.target["submission_layout"]=settings;self.data(jc.TARGET,self.target)
-        context={"context_id":"controlled-test-context","identity":jc.identity(self.target),"sources":{},"assets":{}}
+        context={"context_id":jc.digest(jc.identity(self.target)),"identity":jc.identity(self.target),"sources":{},"assets":{}}
         self.data(jc.CONTEXT,context)
         with patch("wfcore.guides.download",return_value=(GUIDE.encode(),self.target["guidelines_url"],"text/plain")):
             source=guides.capture(self.project,self.target["guidelines_url"],mode="http")

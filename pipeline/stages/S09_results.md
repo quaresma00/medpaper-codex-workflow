@@ -11,6 +11,9 @@ pending, not a source-verified finding or an invented independent-review verdict
 ## Purpose
 Write Results only after S10 tables and S11 rendered figures are accepted. Read those actual
 displays alongside source JSON; S12 does crosschecks, not a planned rewrite of text/tables/figures.
+Lead with the clinical comparison and its magnitude and uncertainty when estimable.
+Give any changing denominator or follow-up period at the point it affects interpretation.
+Keep the primary result prominent even if a secondary estimate looks more striking.
 
 ## Inputs
 - `01_protocol/artifact_plan.json` - the display items and what each one shows

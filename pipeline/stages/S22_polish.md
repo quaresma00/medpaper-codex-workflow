@@ -1,5 +1,9 @@
 # S22 - Journal adaptation of accepted medical prose
 
+Run `tools/manuscript/benchmark.py metrics --layer journal` against this adaptation.
+Check statement labels, meaning, order and destinations in the assembled journal text.
+Provisional word estimates guide editing. Measure the actual upload before certifying limits.
+
 After wording changes update only affected `08_submission/integration/claim_bindings.json`
 entries under `reference/numeric-claims.md`; never alter frozen scientific facts to match prose.
 

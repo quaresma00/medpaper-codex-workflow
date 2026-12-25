@@ -206,6 +206,9 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
             raise ValueError("change_type must distinguish layout, wording, administrative or scientific")
         if kind in scoped.SCIENTIFIC_KINDS and change_type != "scientific":
             raise ValueError("data/design/model changes cannot be downgraded to cosmetic revisions")
+        if kind in {"journal-format", "title-page-or-statements", "word-format-only"} and change_type == "scientific":
+            raise ValueError("Use administrative journal-format for CSL or title-page-or-statements for declarations. "
+                             "Real scientific changes require a separate item at the approved scientific source.")
         narrative_item = scoped.discussion_wording_item({"kind": kind, "change_type": change_type, "owning_stage": owner})
         if change_type != "scientific" and any(s.replace("\\", "/").startswith(("02_data/", "03_analysis/", "01_protocol/protocol", "01_protocol/analysis_contract"))
                 and not (narrative_item and s == "03_analysis/notes.md") for s in sources):
@@ -341,6 +344,7 @@ def _seal_round(state: State, pipe, why: str, confirm_scientific_route: bool = F
         raise ValueError("revision lacks its pre-edit baseline")
     revision["presentation_candidate"] = bool(revision.get("presentation_baseline") and all(
         item["change_type"] != "scientific" and item["kind"] not in {"journal", "journal-switch", "references"}
+        and "00_input/author_info.json" not in item["affected_sources"]
         and not any(source.startswith(("01_protocol/", "02_data/", "03_analysis/", "06_refs/")) for source in item["affected_sources"])
         for item in revision["items"]))
     if revision.get("review_stage") in {"S24_package_human_review", "S25_submission_audit"} and not revision["presentation_candidate"] and any(

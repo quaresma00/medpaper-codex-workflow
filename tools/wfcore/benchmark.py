@@ -12,6 +12,7 @@ from statistics import median
 
 from .packagefreeze import _safe_path, _sha256
 from .readiness import atomic_json, load
+from .benchmarkmetrics import BODY, SOURCES, metrics_report, split_md
 
 SCIENCE = "01_protocol/artifact_benchmark.md"
 JOURNAL = "08_submission/integration/journal_benchmark.md"
@@ -107,7 +108,7 @@ def _display_present(actual, supplements, display):
     number = re.escape(match[1][1:])
     # Publishers use both 'Supplementary Figure 1' and 'Figure S1'.
     caption = r"\b(?:(?:supplementary|supplemental)\s+" + kind + r"s?\s+S?" + number + r"\b|" + kind + r"\s+S" + number + r"\b)"
-    return any(re.search(caption, text, re.I) for text in supplements)
+    return any(re.search(caption, text, re.I) for text in [actual, *supplements])
 
 
 def protected_plan(doc):
@@ -119,7 +120,8 @@ def protected_plan(doc):
             "references": {"ranges": references.get("ranges"), "basis": references.get("basis"),
                            "roles": [{k: row.get(k) for k in ("id", "section", "claim", "source_type", "required")} for row in references.get("roles", [])]}}
     # Preserve historical plan hashes byte-for-byte when the new fields were absent.
-    if "comparator_selection" in doc: result["comparator_selection"] = doc["comparator_selection"]
+    for field in ("comparator_selection", "closest_citekey"):
+        if field in doc: result[field] = doc[field]
     if "library_floor" in references: result["references"]["library_floor"] = references["library_floor"]
     for original, fixed in zip(doc.get("comparators", []), result["comparators"]):
         if "published_at" in original: fixed["published_at"] = original["published_at"]
@@ -131,9 +133,188 @@ def recent_benchmark_required(project, doc):
     """Engine refresh never rewrites older completed comparator selections."""
     if doc.get("comparator_selection", {}).get("version") == 1: return True
     from .state import State, version_tuple
+    if not State(project).exists(): return False
     try: state = State(project).load()
     except (OSError, ValueError): return False
     return version_tuple(str(state.data.get("engine_pin", "0"))) >= (1, 28, 0)
+
+
+def measured_benchmark(project, doc):
+    """A sealed legacy plan does not gain invented readings when installing a new engine."""
+    if "closest_citekey" in doc: return True
+    from .state import State, version_tuple
+    state = State(project)
+    return state.exists() and version_tuple(str(state.load().data.get("engine_pin", "0"))) >= (1,36,0)
+
+
+def inventory_problems(row):
+    key = row.get("citekey")
+    obs = row.get("observations", {})
+    inventory = obs.get("display_inventory")
+    if not isinstance(inventory, list) or any(not isinstance(d,dict) for d in inventory):
+        return [f"{key}: read the actual figure/table inventory"]
+    problems = []
+    grouped = {"main_figure":"main_figures","main_table":"main_tables","supp_figure":"supp_figures","supp_table":"supp_tables"}
+    identifiers = [_norm(str(d.get("id",""))) for d in inventory]
+    if len(identifiers) != len(set(identifiers)):
+        problems.append(f"{key}: duplicate comparator display identifiers")
+    for kind, field in grouped.items():
+        count = sum(d.get("kind")==kind for d in inventory)
+        if obs.get(field) is None and kind.startswith("supp_") and not count:
+            continue
+        if count != obs.get(field):
+            problems.append(f"{key}: actual {field} display inventory must match the observed count")
+    for display in inventory:
+        if (display.get("kind") not in grouped or not display.get("id") or not display.get("locator")
+                or any(not substantive(display.get(field)) for field in ("type","clinical_role","analysis_shown"))):
+            problems.append(f"{key}: every actual display needs type, clinical role, analysis shown and exact page/legend locator")
+    return problems
+
+
+def observed_inputs(doc):
+    """Current assets, including separately linked original illustrations."""
+    for row in doc.get("comparators", []):
+        for item in row.get("supplementary_sources", []):
+            yield item["file"]
+            yield item["article_xml"]
+        for display in row.get("observations", {}).get("display_inventory") or []:
+            if isinstance(display, dict) and display.get("visual_file"):
+                yield display["visual_file"]
+
+
+def _native_tables(xml, display):
+    """Do not let an unrelated JATS table certify another unobserved table."""
+    number = re.search(r"S?\d+$", display["id"], re.I)
+    if not number:
+        return False
+    pattern = r"\btable\s*" + re.escape(number[0]) + r"\b"
+    for wrap in xml.iter("table-wrap"):
+        label = wrap.find("label")
+        if label is not None and re.search(pattern, "".join(label.itertext()), re.I):
+            return wrap.find(".//table") is not None
+    return False
+
+
+def _visual_problem(project, row, display, path, xml):
+    """A caption is usable content evidence, never an actual image observation."""
+    state = display.get("view")
+    if state in {"caption_only", "mention_only"}:
+        if display.get("visual_reading") or display.get("visual_file"):
+            return "caption or mention alone cannot support a visual reading"
+        return None
+    if state != "inspected" or not substantive(display.get("visual_reading")):
+        return "identify inspected, caption_only or mention_only evidence and describe actual visual readings"
+    allowed = {row["fulltext"], *(s.get("file") for s in row.get("supplementary_sources", []))}
+    rel, visual = _safe_path(project, display.get("visual_file", row["fulltext"]))
+    if not rel.startswith("06_refs/fulltext/") or not visual.is_file():
+        return "locate the inspected image or page inside registered full texts"
+    ext = visual.suffix.casefold()
+    if rel in allowed and ext == ".pdf":
+        from pypdf import PdfReader
+        page = display.get("page")
+        if type(page) is not int or not 1 <= page <= len(PdfReader(visual).pages):
+            return "identify a real page of the registered PDF"
+        return None
+    if rel in allowed and ext == ".docx":
+        from zipfile import ZipFile
+        with ZipFile(visual) as archive:
+            document = ET.fromstring(archive.read("word/document.xml"))
+        tag = "drawing" if display["kind"].endswith("figure") else "tbl"
+        if document.find(".//{*}" + tag) is None:
+            return f"the supplement has no {tag} content"
+        return None
+    if rel == row["fulltext"] and display["kind"].endswith("table"):
+        if xml is not None and _native_tables(xml, display):
+            return None
+        if ext in {".html",".htm"} and re.search(r"<table\b", path.read_text(encoding="utf-8"),re.I):
+            return None
+    if ext not in {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".webp", ".svg"}:
+        return "a text file or figure mention is not the inspected visual"
+    if str(display.get("visual_sha256","")).upper()!=_sha256(visual):
+        return "the inspected figure is missing or changed"
+    if ext == ".svg":
+        if ET.parse(visual).getroot().tag.split("}")[-1]!="svg":
+            return "not an SVG figure"
+    else:
+        from PIL import Image
+        with Image.open(visual) as image: image.verify()
+    if xml is not None and display["kind"]=="main_figure":
+        match = re.search(r"\d+$", display["id"])
+        owners = [fig for fig in xml.iter("fig") if match and
+                  re.search(r"\b0*"+match[0]+r"\b", "".join(fig.find("label").itertext()) if fig.find("label") is not None else "")]
+        links = [Path(node.get("{http://www.w3.org/1999/xlink}href", "")).stem
+                 for fig in owners for node in fig.iter("graphic")]
+        if any(links) and visual.stem not in links and not substantive(display.get("source_locator")):
+            return "give the original graphic for this figure or document the alternate publisher asset locator"
+    return None
+
+
+def observation_problems(project, row, path):
+    from .benchmarkmetrics import _article, jats_metrics
+    key = row["citekey"]
+    obs = row["observations"]
+    problems = []
+    if not substantive(obs.get("introduction_argument")):
+        problems.append(f"{key}: describe the actual clinical argument and unresolved question")
+    actual = {}
+    xml = None
+    if path.suffix.casefold() == ".xml":
+        xml = _article(path)
+        actual = jats_metrics(path,xml)
+        inventory = obs.get("display_inventory") or []
+        for tag, prefix, kind in (("fig", r"(?:figure|fig\.?)", "main_figure"), ("table-wrap",r"table","main_table")):
+            registered = {int(num[0]) for d in inventory if isinstance(d,dict) and d.get("kind")==kind
+                          if (num:=re.search(r"\d+$",str(d.get("id",""))))}
+            for root in (xml.find("body"), xml.find("floats-group")):
+                if root is None:
+                    continue
+                for owner in root.iter(tag):
+                    label = owner.find("label")
+                    if label is None:
+                        continue
+                    number = re.fullmatch(prefix+r"\s*(\d+)\.?", "".join(label.itertext()).strip(), re.I)
+                    if number and int(number[1]) not in registered:
+                        problems.append(f"{key}: missing {kind} {number[1]} identified in article XML")
+    for kind, section in [(k,s) for k in ("words","citations") for s in BODY] + [("main_total",None)]:
+        observed = obs.get(kind,{}).get(section) if section else obs.get(kind)
+        calculated = actual.get(kind,{}).get(section) if section else actual.get(kind)
+        field = f"{kind}.{section}" if section else kind
+        if calculated is not None and observed!=calculated and not substantive(obs.get("measurement_notes",{}).get(field)):
+            problems.append(f"{key}: {field} differs from JATS measurement {calculated}; check the actual source and give a located correction")
+        if observed is None and calculated is None and substantive(obs.get("measurement_notes",{}).get(field)):
+            continue
+        if type(observed) is not int or observed < (0 if kind=="citations" else 1):
+            problems.append(f"{key}: {field} needs an observed count or an explicit unresolved source limitation")
+    status = obs.get("supplement_access")
+    values = [obs.get("supp_figures"), obs.get("supp_tables"), obs.get("citations",{}).get("supplementary")]
+    if status=="unavailable":
+        if any(v is not None for v in values) or not substantive(obs.get("supplement_basis")):
+            problems.append(f"{key}: unobserved supplementary totals must be null with a source limitation, never zero")
+    elif status=="none":
+        if any(type(v) is not int or v!=0 for v in values) or not substantive(obs.get("supplement_basis")):
+            problems.append(f"{key}: confirmed absence needs zero counts and the actual basis")
+        if row.get("supplementary_sources") or (xml is not None and xml.find(".//supplementary-material") is not None):
+            problems.append(f"{key}: published supplementary material exists. Read it or keep totals unknown")
+    elif status=="inspected":
+        if any(type(v) is not int or v<0 for v in values) or not substantive(obs.get("supplement_basis")):
+            problems.append(f"{key}: bind actual inspected supplement counts to their locations")
+    else:
+        problems.append(f"{key}: distinguish supplementary access inspected, none or unavailable")
+    for display in obs.get("display_inventory") or []:
+        if not isinstance(display,dict) or not display.get("id") or not display.get("kind"): continue
+        if display["kind"] not in {"main_figure", "main_table", "supp_figure", "supp_table"}:
+            problems.append(f"{key}: unknown comparator display kind")
+            continue
+        prefix = r"(?:figure|fig\.?)" if display["kind"].endswith("figure") else "table"
+        if not re.fullmatch(prefix+r"\s+"+("S" if display["kind"].startswith("supp_") else "")+r"\d+", str(display["id"]), re.I):
+            problems.append(f"{key}: {display['id']} contradicts {display['kind']}")
+            continue
+        try:
+            issue = _visual_problem(project, row, display, path, xml)
+        except (OSError, ValueError, KeyError, ET.ParseError, ImportError) as exc:
+            issue = str(exc)
+        if issue: problems.append(f"{key} {display.get('id')}: {issue}")
+    return problems
 
 
 def recent_comparator_problems(project, doc, entries, *, fresh=False):
@@ -172,7 +353,6 @@ def recent_comparator_problems(project, doc, entries, *, fresh=False):
         if not substantive(exception.get("reason")) or len(str(exception.get("reason", "")))<80:
             problems.append("Read about 5–10 recent close full texts; a genuinely sparse/different field needs a concrete search-based count exception, never cost or convenience")
     exceptions=selection.get("older_article_exceptions", {})
-    grouped={"main_figure":"main_figures","main_table":"main_tables","supp_figure":"supp_figures","supp_table":"supp_tables"}
     for row in rows:
         key=row.get("citekey"); entry=entries.get(key,{})
         try:
@@ -183,18 +363,7 @@ def recent_comparator_problems(project, doc, entries, *, fresh=False):
             if published<since and not substantive(exceptions.get(key)):
                 raise ValueError("older comparator needs an article-specific scientific reason after the recent search")
         except (TypeError, ValueError) as exc: problems.append(f"{key}: actual publication date/recency: {exc}")
-        obs=row.get("observations", {}); inventory=obs.get("display_inventory", [])
-        if not isinstance(inventory,list): problems.append(f"{key}: read the actual figure/table inventory"); continue
-        identifiers=[d.get("id") for d in inventory]
-        if len(identifiers)!=len(set(identifiers)):
-            problems.append(f"{key}: duplicate comparator display identifiers")
-        for kind, field in grouped.items():
-            if sum(d.get("kind")==kind for d in inventory)!=obs.get(field):
-                problems.append(f"{key}: actual {field} display inventory must match the observed count")
-        for display in inventory:
-            if (display.get("kind") not in grouped or not display.get("id") or not display.get("locator")
-                    or any(not substantive(display.get(field)) for field in ("type", "clinical_role", "analysis_shown"))):
-                problems.append(f"{key}: every actual display needs type, clinical role, analysis shown and exact page/legend locator")
+        problems.extend(inventory_problems(row))
     displays=doc.get("adaptation", {}).get("displays", {})
     observed=[r.get("observations", {}).get("main_figures") for r in rows]
     if observed and all(type(n) is int for n in observed):
@@ -221,6 +390,9 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
     entries = {e["citekey"]: e for e in load(project, "06_refs/library.json").get("entries", [])}
     records = {r["citekey"]: r for r in load(project, "06_refs/fulltext/retrieval_manifest.json").get("retrievals", [])}
     rows = doc.get("comparators", [])
+    measured = measured_benchmark(project, doc)
+    if measured and doc.get("closest_citekey") not in {row.get("citekey") for row in rows}:
+        problems.append("Identify the closest actual comparator by closest_citekey")
     if len(rows) < 2 or len({row.get("citekey") for row in rows}) != len(rows):
         problems.append("Use multiple distinct close full-text comparators; duplicated records are not independent examples")
     if not substantive(doc.get("adequacy_rationale")): problems.append("Explain comparator fit and evidence/access limitations")
@@ -261,11 +433,18 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
         for field in ("methods_outline", "discussion_structure", "reference_roles", "display_roles"):
             if not substantive(observations.get(field)): problems.append(f"{key}: substantive observations.{field} needed")
         for field in ("main_figures", "main_tables", "supp_figures", "supp_tables"):
+            if measured and field.startswith("supp_"): continue
             if type(observations.get(field)) is not int or observations[field] < 0: problems.append(f"{key}: observed {field} count needed")
         citations = observations.get("citations", {})
-        if any(type(citations.get(section)) is not int or citations[section] < 0 for section in SECTIONS):
+        if not measured and any(type(citations.get(section)) is not int or citations[section] < 0 for section in SECTIONS):
             problems.append(f"{key}: separate observed section/supplement citation counts needed")
         excerpts = row.get("evidence", [])
+        if measured:
+            if layer == "journal" or not recent_benchmark_required(project, doc):
+                problems.extend(inventory_problems(row))
+            problems.extend(observation_problems(project, row, path))
+            if not any(e.get("kind")=="introduction" for e in excerpts):
+                problems.append(f"{key}: locate the actual comparator introduction argument")
         if not {"methods", "discussion", "display"}.issubset({e.get("kind") for e in excerpts}):
             problems.append(f"{key}: methods/discussion/display full-text locators needed")
         actual = _norm(text_of(path))
@@ -273,14 +452,24 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
             supplements = _supplementary_texts(project, row, entry)
         except (OSError, ValueError, KeyError, TypeError) as exc:
             problems.append(f"{key}: {exc}"); supplements = []
-        if layer=="science" and recent_benchmark_required(project,doc):
-            for display in observations.get("display_inventory",[]):
+        if measured or (layer=="science" and recent_benchmark_required(project,doc)):
+            for display in observations.get("display_inventory") or []:
+                if not isinstance(display, dict): continue
                 if not _display_present(actual, supplements, display):
                     problems.append(f"{key}: actual comparator display {display.get('id')} is absent from the registered full text; read its real caption/figure instead of inventing an inventory")
         for evidence in excerpts:
             if not evidence.get("locator") or not substantive(evidence.get("quote")) or _norm(evidence["quote"]) not in actual:
                 problems.append(f"{key}: excerpt not found in registered full text; never backfill quotations")
     adaptation = doc.get("adaptation", {}); structure = adaptation.get("structure", {})
+    if measured:
+        if not substantive(structure.get("introduction")):
+            problems.append("Explain how the closest studies shape the clinical argument and what remains unresolved")
+        for kind in ("main_figure","main_table"):
+            items = [item for row in rows for item in row.get("observations",{}).get("display_inventory") or []
+                     if isinstance(item,dict) and item.get("kind")==kind]
+            if items and not any(item.get("view")=="inspected" for item in items):
+                if not substantive(adaptation.get("displays",{}).get("visual_limitations",{}).get(kind)):
+                    problems.append(f"No {kind} was visually inspected: locate a real example, or state the access limitation and alternative design evidence")
     for field in ("methods", "discussion", "main_vs_supplement", "declarations"):
         if not substantive(structure.get(field)): problems.append(f"project structure.{field}: explain actual adaptation")
     refs = adaptation.get("references", {})
@@ -294,6 +483,8 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
         if not isinstance(value, list) or len(value) != 2 or any(type(v) is not int or v < 0 for v in value) or value[0] > value[1]:
             problems.append(f"{section}: evidence-based expected range required (advisory, not a quota)")
     roles = refs.get("roles", [])
+    if measured and not any(r.get("section")=="introduction" and r.get("required") for r in roles):
+        problems.append("Map the actual clinical introduction argument to required literature support")
     if not roles or len({r.get("id") for r in roles}) != len(roles): problems.append("Unique project-specific literature argument roles required")
     for role in roles:
         if not role.get("id") or role.get("section") not in SECTIONS or type(role.get("required")) is not bool or not substantive(role.get("claim")) or not role.get("source_type"):
@@ -344,22 +535,9 @@ def seal(project: Path, layer="science"):
     guard_outputs(project, [path]); atomic_json(path,payload)
 
 
-def citation_metrics(project):
-    from .checks.refs import citekeys
-    metrics = {}; union = set()
-    for section in SECTIONS:
-        rel = "07_manuscript/" + ("supplementary_methods" if section == "supplementary" else section) + ".md"
-        path = project / rel; keys = set(citekeys(path.read_text(encoding="utf-8"))) if path.is_file() else set()
-        metrics[section] = len(keys)
-        if section != "supplementary": union.update(keys)
-    # Results/abstract may also contain legitimate citations; they belong to main_total.
-    for name in ("results", "abstract"):
-        path = project / f"07_manuscript/{name}.md"
-        if path.is_file(): union.update(citekeys(path.read_text(encoding="utf-8")))
-    assembled = project / "07_manuscript/full_manuscript.md"
-    if assembled.is_file(): union = set(citekeys(assembled.read_text(encoding="utf-8")))
-    metrics["main_total"] = len(union); metrics["library"] = len(load(project, "06_refs/library.json").get("entries", []))
-    return metrics
+def citation_metrics(project, layer="science", final=False):
+    data = metrics_report(project, layer, final)
+    return {key:data[key] for key in SOURCES}
 
 
 def coverage(project: Path, section=None, *, library_only=False, layer="science") -> list[str]:
@@ -376,6 +554,10 @@ def coverage(project: Path, section=None, *, library_only=False, layer="science"
         if type(agreed) is int and agreed>floor: floor=agreed
         if len(keys)<floor:
             problems.append(f"Verified literature pool has {len(keys)} unique sources versus agreed minimum{floor}; complete relevant role coverage, do not lower the locked floor or pad unrelated citations. Report infeasible coverage to the author")
+    combined = None
+    if not library_only and (layer=="journal" or (section is None and measured_benchmark(project,doc))):
+        root = "08_submission/integration" if layer=="journal" else "07_manuscript"
+        combined = split_md(project,(project/root/"full_manuscript.md").read_text(encoding="utf-8"),layer=="journal")
     for role in refs["roles"]:
         if section and role["section"] != section: continue
         chosen = role.get("citekeys", [])
@@ -385,7 +567,11 @@ def coverage(project: Path, section=None, *, library_only=False, layer="science"
         name = "supplementary_methods" if role["section"] == "supplementary" else role["section"]
         rel = f"07_manuscript/{name}.md" if layer == "science" else "08_submission/integration/" + ("supplementary_methods.md" if name == "supplementary_methods" else "full_manuscript.md")
         path = project / rel; passage = role.get("passage", "")
-        if not substantive(passage) or not path.is_file() or passage not in path.read_text(encoding="utf-8") or not set(chosen).issubset(set(citekeys(passage))):
+        body = combined.get(role["section"],"") if combined is not None and name!="supplementary_methods" else None
+        text = (body if layer=="journal" and body is not None else
+                path.read_text(encoding="utf-8") if path.is_file() else "")
+        if (not substantive(passage) or passage not in text or (body is not None and passage not in body)
+                or not set(chosen).issubset(set(citekeys(passage)))):
             problems.append(f"{role['id']}: actual argument passage does not cite its declared supporting sources")
     return problems
 
@@ -538,7 +724,12 @@ def acceptance_files(project, layer="science", *, final=False, legacy_v2=False):
             files.add("08_submission/bundle/manifest.json")
             files.update(item["file"] for item in manifest["items"] if legacy_v2 or item.get("upload", True))
     files.update({"06_refs/library.json", "06_refs/refs.bib"})
-    files.update(row["fulltext"] for row in dossier(project, layer)["comparators"])
+    doc = dossier(project,layer)
+    files.update(row["fulltext"] for row in doc["comparators"])
+    if measured_benchmark(project, doc):
+        files.update(observed_inputs(doc))
+        if layer=="journal" and (project/"08_submission/docx_style.json").is_file():
+            files.add("08_submission/docx_style.json")
     folder = "07_manuscript" if layer == "science" else "08_submission/integration"
     if not final:
         files.update(f"{folder}/{name}.md" for name in ("introduction", "methods", "results", "discussion", "abstract") if (project / folder / f"{name}.md").is_file())
@@ -691,10 +882,22 @@ def verify_acceptance(project, layer="science", *, final=False, report=None):
         if not substantive(observation) or _norm(observation) in unique: problems.append(f"{entry['id']}: concrete non-copied rendered-display observation required")
         unique.add(_norm(observation))
     deviations = report.get("range_deviations", {})
-    if layer == "science":
-        metrics = citation_metrics(project); ranges = dossier(project)["adaptation"]["references"]["ranges"]
+    doc = dossier(project,layer)
+    if measured_benchmark(project,doc) or report.get("acceptance_version")==4:
+        metrics = metrics_report(project,layer,final)
+        for key, notices in metrics["attention"].items():
+            if not substantive(deviations.get(key)):
+                problems.append(f"{key}: {', '.join(notices)}. Describe actual coverage vs closest examples in range_deviations.{key}, never pad")
+        if final:
+            for key,(before,after) in metrics["differences"].items():
+                if key=="main_total" or (after is not None and key=="supplementary"):
+                    problems.append(f"{key}: adaptation cites {before}, final Word has {after} bibliography entries. Reconcile current upload and sources")
+                elif not substantive(report.get("citation_reconciliation",{}).get(key)):
+                    problems.append(f"{key}: source citations {before}, rendered numeric count {after}. Identify actual CSL markers/Word citations in citation_reconciliation.{key}")
+    elif layer == "science":
+        metrics = citation_metrics(project); ranges = doc["adaptation"]["references"]["ranges"]
         for key, actual in metrics.items():
-            if not ranges[key][0] <= actual <= ranges[key][1] and not substantive(deviations.get(key)):
+            if actual is not None and not ranges[key][0] <= actual <= ranges[key][1] and not substantive(deviations.get(key)):
                 problems.append(f"{key} observed {actual}, benchmark range {ranges[key]}: justify coverage, never pad or lower the locked range")
     from .medicalstyle import verify as verify_medical_style
     problems.extend(verify_medical_style(project,report,layer,final))

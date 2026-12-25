@@ -36,7 +36,7 @@ def paragraph_text(paragraph):
     return "".join(text)
 
 
-def content_parts(path: Path) -> list[str]:
+def content_parts(path: Path, *, paragraph_breaks=False) -> list[str]:
     """Content, not ZIP bytes: includes text and embedded media; ignores layout whitespace."""
     import hashlib
     if path.suffix.lower() != ".docx":
@@ -51,8 +51,10 @@ def content_parts(path: Path) -> list[str]:
                 continue
             root = ET.fromstring(archive.read(name))
             paragraphs=[paragraph_text(p) for p in root.iter(W+"p")]
-            text=" ".join(paragraphs)
-            text = re.sub(r"\s+", " ", text.replace("\u00a0", " ")).strip()
+            if paragraph_breaks:
+                text = "\n".join(t for p in paragraphs if (t := " ".join(p.split())))
+            else:
+                text = re.sub(r"\s+", " ", " ".join(paragraphs).replace("\u00a0", " ")).strip()
             if text:
                 parts.append(name+"\n"+text)
     return parts
@@ -84,7 +86,7 @@ def replacement_baseline(project: Path, output: Path) -> str | None:
     before = _sha256(output) if output.is_file() else None
     prior = load(project).get(rel)
     if before is not None and prior and before != str(prior.get("sha256", "")).upper():
-        raise ValueError(f"{rel}: changed outside its recorded build. Preserve author edits and reconcile the actual source before replacing it.")
+        raise ValueError(f"{rel}: changed outside its recorded build. Preserve author edits, inspect against the recorded Word and reconcile its sources. Use finalize --layout-copy for staged pagination.")
     return before
 
 
@@ -144,3 +146,83 @@ def project_inputs(project: Path, receipt: dict) -> list[str]:
         except ValueError:
             continue  # Engine inputs are hash-bound, never project edit targets.
     return sorted(out)
+
+
+def finalize_layout(project: Path, output: Path, staged: Path, candidate: Path, *,
+                    staged_sha256: str, prior: dict, kind: str, style: Path) -> None:
+    """Bind one checked cleanup to its actual build. Never accept an untracked in-place edit."""
+    from .authorrevision import inspect_docx
+    from .determinism import _core
+    from .journalcontext import build_identity
+    from .revision import active, guard_outputs
+    from .state import State
+    project, output = project.resolve(), output.resolve()
+    rel, output = _safe_path(project, output.relative_to(project).as_posix())
+    if not rel.startswith("08_submission/bundle/") or output.suffix.lower() != ".docx":
+        raise ValueError("Only a mutable managed bundle DOCX can be finalized")
+    guard_outputs(project, [output])
+    batch = active(project)
+    state = State(project)
+    if state.exists() and state.load().current in {"S24_package_human_review", "S25_submission_audit"} and (
+            not batch or batch.get("status") != "active" or "S23_package" not in batch.get("validation_stages", [])):
+        raise ValueError("Open and seal a scoped package layout revision before finalizing a reviewed file")
+    if prior.get("tool") != "tools/manuscript/build_docx.py" or prior.get("parameters", {}).get("kind") != kind:
+        raise ValueError("Use the matching managed DOCX build and kind. Inspect author files separately.")
+    if str(style.resolve()) not in prior.get("sources", {}):
+        raise ValueError("Cleanup needs the recorded style input")
+    identity = build_identity(project)
+    if any(prior.get(k) != v for k, v in identity.items()):
+        raise ValueError("Journal context changed since this Word build")
+    if replacement_baseline(project, output) != prior["sha256"] or not inputs_current(prior):
+        raise ValueError("The original Word or its build inputs changed. Reconcile sources first.")
+    original, cleaned = inspect_docx(output), inspect_docx(candidate)
+    if (original["sha256"] != prior["sha256"] or _sha256(staged) != staged_sha256
+            or original["semantic_sha256"] != cleaned["semantic_sha256"]
+            or prior.get("content_sha256") != content_digest(candidate)):
+        raise ValueError("Word text, table structure, fields, media or relationships changed. Preserve edits and reconcile sources.")
+    # inspect_docx treats docProps as layout. Do not inherit approval for new
+    # authors, comments or custom metadata, even with identical visible text.
+    def metadata(path):
+        with zipfile.ZipFile(path) as archive:
+            return {n: _core(archive.read(n)) if n == "docProps/core.xml" else archive.read(n)
+                    for n in archive.namelist() if n.startswith("docProps/")}
+    if metadata(output) != metadata(candidate):
+        raise ValueError("Word metadata changed. Check author information and blinding before layout adoption.")
+    receipts = load(project)
+    if receipts.get(rel) != prior:
+        raise ValueError("The build receipt changed during cleanup")
+    if cleaned["sha256"] == prior["sha256"]:
+        return
+    final = dict(prior, sha256=cleaned["sha256"], asset_structure_sha256=cleaned["semantic_sha256"],
+                 finalization={"original_build_sha256": prior.get("finalization", {}).get("original_build_sha256", prior["sha256"]),
+                               "previous_sha256": prior["sha256"], "layout_sha256": staged_sha256,
+                               "tool": "tools/manuscript/build_docx.py finalize"})
+    receipts[rel] = final
+    writes = {_safe_path(project, RECEIPTS)[1]: receipts}
+    if batch and batch.get("schema_version") == 2:
+        round_path = _safe_path(project, ".wf/revisions/" + batch["round_id"] + ".json")[1]
+        batch.setdefault("build_receipts", {})[rel] = final
+        batch.pop("validation", None)
+        batch.pop("content_classification", None)
+        writes[round_path] = batch
+    previous = {path: path.read_bytes() for path in [output, *writes]}
+    if (_sha256(output) != prior["sha256"] or _sha256(staged) != staged_sha256
+            or _sha256(candidate) != final["sha256"] or load(project).get(rel) != prior
+            or not inputs_current(prior) or build_identity(project) != identity):
+        raise ValueError("Files, inputs or journal context changed during Word cleanup")
+    candidate.replace(output)
+    try:
+        for path, payload in writes.items():
+            if path.read_bytes() != previous[path]:
+                raise ValueError("Receipt or revision changed during Word cleanup")
+            atomic_json(path, payload)
+        if _sha256(output) != final["sha256"] or not inputs_current(prior) or build_identity(project) != identity:
+            raise ValueError("Files or inputs changed during Word cleanup")
+    except BaseException:
+        # Restore our own writes only, preserving any later author input.
+        if _sha256(output) == final["sha256"]:
+            output.write_bytes(previous[output])
+        for path, payload in writes.items():
+            if json.loads(path.read_text(encoding="utf-8")) == payload:
+                path.write_bytes(previous[path])
+        raise

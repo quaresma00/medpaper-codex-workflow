@@ -42,6 +42,12 @@ source checks performed). If the existing contextual scanner flags retained word
 `check` command shows current issue IDs and actual locations. Do not enter a generic PASS. The receipt is
 stored in existing build_receipts.json; there is no duplicate pre-edit manuscript or report
 for every section. Check with `section_writing.py check --section methods`.
+Give distinct, substantive observations for the reader's interpretation and the source
+check. A polished sentence can still omit a premise a clinician needs. Resolve such gaps
+before acceptance even when the draft is within its project range. At S14 use the exact
+gap sentence as `quote`. In `clinical_reading` explain the medical consequence of the
+unanswered question. Include the closest comparator's citekey in `fact_readback` and
+explain what its design actually leaves unresolved. These fields remain backstage.
 
 The wording pass protects reported numbers, P-value operators, citations, display references
 and basic design/direction/negation signals. It cannot prove medical meaning or catch every reversal

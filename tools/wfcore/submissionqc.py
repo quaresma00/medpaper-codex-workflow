@@ -13,7 +13,8 @@ CHECKLIST = "08_submission/evidence/SUBMISSION_CHECKLIST.md"
 BEGIN, END = "<!-- medpaper measured begin -->", "<!-- medpaper measured end -->"
 RULE_FILES = [Path(__file__), *(Path(__file__).parent / (name + ".py") for name in
     ("wordtables", "submission", "journalrules", "journalspec", "determinism", "buildproof", "cslpatch", "qualitylimits",
-     "journalcontext", "guides", "guidelinerules", "submissionlayout", "journalportal", "figureuploads",
+     "journalcontext", "guides", "guidelinerules", "declarations", "referenceformat", "benchmarkmetrics",
+     "manuscript_scope", "submissionlayout", "journalportal", "figureuploads",
      "authorrevision", "checks/refs", "checks/polish")),
     Path(__file__).parents[1]/"manuscript/build_docx.py"]
 
@@ -94,6 +95,16 @@ def measure(project: Path) -> dict:
         old=project/RECEIPT
         reviews=json.loads(old.read_text(encoding="utf-8")).get("guide_rule_reviews",{}) if old.is_file() else {}
         rows+=measure_rules(project,reviews)
+        from .declarations import active, preflight, MAIN, STATEMENTS
+        req = jc.load(project, jc.REQUIREMENTS)
+        if active(project, req):
+            from .referenceformat import measure as measure_references
+            rows += measure_references(project, files, sources)
+            for rel in (MAIN, STATEMENTS):
+                sources[rel] = _sha256(project/rel)
+            defects = preflight(project, req, assembled=True)
+            rows.append({"file": STATEMENTS, "status": "FAIL" if defects else "PASS",
+                         "checks":"Current statement sources, author facts and journal text", "defects":defects})
         context=jc.current(project)
         for rel in [jc.CONTEXT,*(v[field] for v in context["sources"].values() for field in ("raw","text")),
                     *(v["render"] for v in reviews.values() if v.get("context_id")==context["context_id"])]:
@@ -109,6 +120,7 @@ def measure(project: Path) -> dict:
     engine = {str(path.resolve()): _sha256(path) for path in RULE_FILES}
     signature = hashlib.sha256(json.dumps({"sources": sources, "engine": engine}, sort_keys=True).encode()).hexdigest()
     coverage = {"automatic_rows_passed":sum(row["status"] == "PASS" for row in rows),
+                "pending_actions":[row["rule_id"] for row in rows if row["status"] == "PENDING"],
                 "identity_only_uploads":[row["file"] for row in rows if row.get("coverage") == "file_identity_only"],
                 "visual_review":"Separate review of actual rendered files",
                 "author_confirmation":"Separate version-bound decision",

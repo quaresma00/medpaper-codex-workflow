@@ -8,7 +8,7 @@ selected-journal reporting forms are handled later. Never invent a registration 
 ## Purpose
 Test the frozen complete manuscript, supplementary Methods, every table and rendered figure before the user
 edits them. For new v1.28 studies, the independent S12 scientific review already judged actual
-analysis/results/display adequacy for an Original article. Read its report and reuse unchanged
+analysis/results/display adequacy for an Original article. After the unaided reading, use its report to reuse unchanged
 science; this later review tests the complete medical argument, citation support, interpretation,
 reader comprehension and presentation. Do not repeat the entire analysis audit or demand new
 analyses without a material changed input/new defect. It is not another writing pass.
@@ -27,8 +27,8 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    table captions, and `01_protocol/artifact_plan.json`.
    Include the source-bound `01_protocol/artifact_benchmark.md`. Evaluate whether the real
    comparator-derived plan adequately covers the clinical argument, not fixed numeric quotas.
-   Use `tools/review_round.py start --scope manuscript` once for the exact paths/hashes. Supply
-   those real files, not a textual description of images. The reviewer opens figures and
+   Use the single start result above for the exact paths/hashes. Supply those real files
+   in reading order. The reviewer opens figures and
    inspects tables; if its tools cannot read them, mark the review incomplete, not PASS.
    Do not change them while the reviewer is working.
 2. Spawn exactly one independent subagent. Give it the frozen paths and ask it to review
@@ -37,6 +37,12 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    parent persistence; never scrape other sessions or substitute an excerpt. The reviewer must judge whether the
    study could be published in a legitimate current SCIE journal, including a realistic
    low-impact/Q3/Q4 venue, rather than whether it belongs in a top journal.
+   Use the reading order and existing report fields in `reference/medical-reader-presentation.md`.
+   First supply only `reader_task.displays`, and then the manuscript and supplements. Have
+   this same reviewer give a preliminary editorial judgment without plans, verdicts or targets.
+   Finally provide the remaining frozen paths and verify the unaided reading. Ask what the
+   closest paper explains better and whether the original plan is itself adequate. Include
+   specific editorial rejection risks even when automated checks passed.
 3. Require the reviewer to check scientific validity, internal consistency, reporting
    completeness, whether the Methods support reproducibility without bloating the main
    text, whether tables/supplement agree with the manuscript, claim strength, fatal versus
@@ -60,6 +66,9 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    principal result and what cannot be inferred in plain language; identify ambiguous
    displays by ID. For a full manuscript round quote at least four consecutive words
    from the actual Discussion inside double quotation marks in `Reader comprehension`.
+   For v1.36 full readings also quote a distinct passage of at least four consecutive
+   words unique to the Introduction there. Judge the argument for a clinical need, the
+   evidence supporting it and what remains unanswered compared with the closest paper.
    Explain the inference, agreement or difference with prior studies, alternative
    explanations and likely direction of bias. Address any repetition of Results.
    Under Medical presentation give distinct display-specific evidence and judge whether prose, table labels/footnotes,

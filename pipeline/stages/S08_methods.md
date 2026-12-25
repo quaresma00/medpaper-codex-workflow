@@ -17,6 +17,9 @@ only when reproducibility requires detail that would obscure the main narrative.
 Use the concise drafting guide and original illustration in `reference/medical-writing.md`;
 read the completed section as a medical explanation of the study, then verify it against
 executed methods. Use the existing notes/acceptance; no extra report is required.
+Can a clinician reconstruct the eligibility, comparison, timing and endpoint from the
+main text alone? Keep decisions that change interpretation there. Put lengthy operational
+detail in the supplement and verify that the crucial decisions match the executed analysis.
 
 1. Use the protocol and actual executed
    methods. The guide supplies a flexible architecture, not a mandatory heading template.

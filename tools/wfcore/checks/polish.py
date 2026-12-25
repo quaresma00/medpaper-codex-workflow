@@ -142,7 +142,7 @@ def style_consistent(ctx: Ctx) -> Result:
 def journal_limits_met(ctx: Ctx) -> Result:
     """Use explicitly sourced, article-specific fields; unknown limits remain null."""
     from ..journalrules import limits, compare
-    from ..submission import docx_sections, word_count
+    from ..submission import docx_sections, word_count, scope_totals, SECTIONS
     try:
         requirements,rules = limits(ctx.project)
         include = requirements["word_count"]["include_sections"]
@@ -150,15 +150,35 @@ def journal_limits_met(ctx: Ctx) -> Result:
             raise ValueError("Explicit journal main-text section scope is missing")
         manifest = ctx.read_json("08_submission/bundle/manifest.json") if ctx.exists("08_submission/bundle/manifest.json") else {}
         final = [r for r in manifest.get("items",[]) if r.get("role") == "manuscript" and r.get("upload",True) is not False]
-        if ctx.stage.index >= ctx.pipeline.stage("S23_package").index and len(final) == 1:
+        from ..declarations import active
+        modern = active(ctx.project, requirements)
+        final_stage = ctx.stage.index >= ctx.pipeline.stage("S23_package").index
+        if final_stage and modern and len(final) != 1:
+            raise ValueError("Need exactly one final manuscript DOCX for this journal")
+        if final_stage and len(final) == 1:
             from ..journalspec import aliases, load
             mapping = {label.casefold(): key for key,label in aliases(load(ctx.project)).items()}
             mapping.update(requirements.get("section_aliases", {}))
-            _,parts,_ = docx_sections(ctx.p(final[0]["file"]),mapping)
+            _,parts,visible = docx_sections(ctx.p(final[0]["file"]),mapping)
             counts = {k:word_count(v) for k,v in parts.items()}
         else:
             rel = "08_submission/integration/full_manuscript.md"
-            if ctx.exists(rel):
+            if modern:
+                from ..benchmarkmetrics import split_md, _words
+                blocks = split_md(ctx.project,ctx.read(rel),True)
+                counts = {name: _words(re.sub(r"(?mi)^\s*\**key\s*words?\**\s*:.*$", "", blocks[name.casefold()]))
+                          for name in SECTIONS if name.casefold() in blocks}
+                # Front matter, tables and other assembled parts may only exist in Word.
+                # Keep this estimate separate from the binding S23 upload measurement.
+                if not counts.get("Abstract"):
+                    raise ValueError("Journal manuscript needs a nonempty Abstract")
+                main = sum(counts[k] for k in include) if all(k in counts for k in include) else None
+                ref_errors = compare({"references":_ref_count(ctx)}, rules)
+                estimates = compare({"main":main,"abstract":counts["Abstract"]},rules)
+                return Result(not ref_errors, "journal_limits_met", "; ".join(ref_errors + [
+                    "Provisional Markdown count. Final Word scope and limits checked at S23."
+                ] + estimates))
+            elif ctx.exists(rel):
                 counts = _canonical_section_counts(ctx.read(rel))
                 counts = {k.title():v for k,v in counts.items()}
             else:
@@ -168,6 +188,11 @@ def journal_limits_met(ctx: Ctx) -> Result:
         if missing:
             raise ValueError("Journal-count sections missing: "+", ".join(missing))
         actual = {"main":sum(counts[name] for name in include),"abstract":counts["Abstract"],"references":_ref_count(ctx)}
+        if final_stage and len(final) == 1:
+            scope_totals(requirements["word_count"], counts, word_count(visible), rules)
+            if modern:
+                from ..benchmarkmetrics import final_metrics
+                actual["references"] = final_metrics(ctx.project)["main_total"]
         problems = compare(actual,rules)
         return Result(not problems,"journal_limits_met","; ".join(problems) or "Article-specific structured limits met; unspecified caps not invented")
     except (OSError,ValueError,KeyError,TypeError) as exc:

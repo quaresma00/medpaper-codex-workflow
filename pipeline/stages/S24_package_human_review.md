@@ -1,5 +1,8 @@
 # S24 - Author package review, scoped corrections and exact confirmation
 
+Show current file readiness, outstanding author-only decisions and remaining portal steps
+separately. Confirmation applies to the exact package. It cannot certify an external action.
+
 S23 already requires executor medical/content/actual-page QA. For new v1.29 projects this
 checkpoint presents those real uploads to the author; it does not commission another
 independent pre-review by default. S25 still independently reads the exact author-confirmed

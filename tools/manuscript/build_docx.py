@@ -289,6 +289,8 @@ def normalize_docx(path: Path, style: dict, kind: str) -> None:
     _replace_manual_line_breaks(doc)
     from wfcore.journalspec import apply_docx
     apply_docx(doc, style.get("journal_profile", {}), kind)
+    from wfcore.submissionlayout import declaration_hierarchy
+    declaration_hierarchy(doc, style.get("journal_profile", {}), kind)
     if kind == "manuscript":
         from wfcore.journalspec import aliases
         from wfcore.submissionlayout import ensure_legend_page
@@ -882,27 +884,34 @@ def build(args) -> int:
 
 def finalize(args) -> int:
     """Clean task-owned Word after layout repair; never recapture changed text."""
+    from wfcore.dependencies import guard_build
     from wfcore.revision import guard_outputs
-    from wfcore.buildproof import content_digest
+    from wfcore.buildproof import content_digest, load as load_receipts, replacement_baseline, finalize_layout
     from wfcore.packagefreeze import _sha256
-    project = project_root();guard_outputs(project,[args.output])
-    before = content_digest(args.output)
-    source_bytes = _sha256(args.output)
+    project = project_root()
+    guard_build(project)
+    guard_outputs(project,[args.output])
+    rel = args.output.resolve().relative_to(project.resolve()).as_posix()
+    receipt = load_receipts(project).get(rel, {})
+    if not receipt or replacement_baseline(project, args.output) != receipt.get("sha256"):
+        raise ValueError("Preserve the current file and reconcile it with its recorded managed build first")
+    staged = getattr(args, "layout_copy", None) or args.output
+    if staged.suffix.lower() != ".docx":
+        raise ValueError("Layout input must be a task-owned DOCX copy")
+    source_bytes = _sha256(staged)
+    before = content_digest(staged)
     style = load_style(args.style_config)
     with tempfile.TemporaryDirectory(prefix="medpaper-finalize-",dir=args.output.parent) as folder:
-        candidate=Path(folder)/args.output.name;shutil.copy2(args.output,candidate)
+        candidate=Path(folder)/args.output.name;shutil.copy2(staged,candidate)
         normalize_docx(candidate,style,args.kind)
         if content_digest(candidate) != before:
             raise ValueError("Final cleanup changed visible content; prior Word preserved")
-        from wfcore.buildproof import load as load_receipts
-        receipt = load_receipts(project).get(args.output.resolve().relative_to(project).as_posix(), {})
         scope = receipt.get("parameters", {}).get("legend_scope", style.get("figure_legend_scope", "all"))
         problems=audit_docx(candidate,style,args.kind,planned_figure_ids(scope=scope) if args.kind in {"manuscript","figure_legends"} else None,figure_legend_cap())
         if problems:
             raise ValueError("Final cleanup QA failed: "+"; ".join(problems))
-        if _sha256(args.output) != source_bytes:
-            raise ValueError("Word was edited during final cleanup; current author file preserved")
-        candidate.replace(args.output)
+        finalize_layout(project,args.output,staged,candidate,staged_sha256=source_bytes,prior=receipt,
+                        kind=args.kind,style=args.style_config)
     print("Word cleanup complete; render this final file, then bind baseline/portal and user approval")
     return 0
 
@@ -978,6 +987,7 @@ def main() -> int:
     p.add_argument("--legend-scope",choices=["main","supp","all"],help="actual journal legend inventory")
     p.set_defaults(fn=build)
     p = sub.add_parser("finalize",help="clean after Word layout fixes without changing content")
+    p.add_argument("--layout-copy",type=Path,help="separate task-owned pagination copy; preserve the original managed output until cleanup succeeds")
     p.add_argument("--kind",required=True)
     p.add_argument("--output",type=Path,required=True)
     p.add_argument("--style-config",type=Path,required=True)
