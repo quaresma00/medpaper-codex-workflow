@@ -1,21 +1,19 @@
 # S25 - Independent final reader, editor and journal-compliance audit
 
-In the existing first reading, explain the primary comparison and denominator directly
-from each main display and legend. Then compare with the paper and closest applicable example.
-Check the current official clauses against actual placement and substance of each declaration,
-including required details, empty headings and duplicate labels on the rendered pages. Separate
-local defects, author-only actions, portal actions and actual submission. Recheck only affected
-items on a scoped repair. Closed preparation alone never warrants a new audit.
-
-For an initially approved package or changed science, obtain the actual explicit S24 author
-request/acceptance and verify its exact frozen upload version. Give exactly one independent
-reviewer the actual files, current official instructions and neutral questions. It reads as
-a new clinical reader, screens as an editor, and checks submission completeness/cross-file
-consistency. All actionable findings in every section require a disposition, not only the
-must-fix list. A truncated response or a typed PASS is not a complete independent report.
-Include substantive Medical presentation observations about actual main/supplement prose,
-table titles/cells/notes and figure labels/marks/legends. First read without backstage context,
-then check the evidence. The report's actual Verdict must PASS, not just the workflow state.
+After explicit S24 author confirmation verify the frozen uploads. Give exactly one
+independent read-only reviewer the actual files, current guide and neutral questions.
+First read as a clinician without backstage context. Explain each main display's
+comparison and denominator from the figure or table and its legend alone. Then compare
+with the paper, closest example and evidence. Assess main and supplemental prose, table
+titles/cells/notes and figure labels/marks/legends. As editor, check consistency, missing
+uploads and the substance, placement, details and labels of each required declaration
+on the rendered pages. Distinguish local defects, author tasks, portal tasks and actual
+submission. Resolve every actionable finding across the full report. Require a genuine
+complete review with PASS under Verdict. Recheck only affected items after scoped repairs.
+Before delegation verify the freeze and run `tools/package_review.py sync-evidence`.
+Under Verdict bind the exact `Freeze ID` and `Audit context ID` once each. If only portal
+wording changed, recheck the affected fields against the guide without reopening the
+unchanged uploads for author approval.
 
 Do not add a reporting form, registration or disclosure wording by default. Do not expose
 patient/private data to external tools without authorization. No extra reader copies/ZIPs
@@ -50,10 +48,8 @@ Continue until explicit author input is required.
 
 ## Discussion reading
 
-Read the actual Discussion as an interpretation, checking it against Results and real cited
-passages after the first reader pass. Flag Results transcription, unnecessary supplementary
-display walkthrough, comparisons that do not explain differences, unsupported mechanisms,
-and clinical implications or conclusions beyond this design. Limitations and any bias direction
-must be defensible; an explicitly uncertain mechanism/direction is acceptable. Record concrete
-locations in the existing reader/editor/scientific findings. No extra reviewer or report is
-introduced, and a repetition scan/working outline does not certify Discussion quality.
+Read Discussion against Results and cited passages after the first pass. Flag repeated
+results, supplementary walkthroughs, unexplained differences and unsupported mechanisms
+or implications. Check limitations and bias direction, allowing explicit uncertainty.
+Record locations in the existing findings. No extra reviewer or report is required, and
+a repetition scan/working outline does not certify Discussion quality.

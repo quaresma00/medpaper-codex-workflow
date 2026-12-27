@@ -81,6 +81,29 @@ class RecentBenchmarkTests(unittest.TestCase):
         self.save();errors=" ".join(self.errors())
         self.assertIn("Figure 99 is absent",errors);self.assertIn("inventory must match",errors)
 
+    def test_inventory_counts_physical_displays_not_label_variants(self):
+        row=self.doc["comparators"][0]
+        row["observations"]["display_inventory"][1]["id"]="Fig. 1"
+        self.assertIn("duplicate comparator display"," ".join(b.inventory_problems(row)))
+        for suffix in ("Figure 1","Fig. 1","Table 1"):
+            kind="table" if "Table" in suffix else "figure"
+            main={"id":suffix,"kind":"main_"+kind}
+            supp={"id":suffix.replace("1","S1"),"kind":"supp_"+kind}
+            mention="See Supplementary "+suffix+" for additional analyses."
+            self.assertFalse(b._display_present(mention,[],main))
+            self.assertTrue(b._display_present(mention,[],supp))
+            self.assertTrue(b._display_present(mention+" See "+suffix+" here.",[],main))
+
+    def test_different_keys_do_not_make_one_pmid_two_comparators(self):
+        lib=b.load(self.project,"06_refs/library.json")
+        records=b.load(self.project,"06_refs/fulltext/retrieval_manifest.json")
+        for items in (lib["entries"],records["retrievals"],self.doc["comparators"]):
+            items[1]=dict(items[0],citekey=items[1]["citekey"])
+        self.base.data("06_refs/library.json",lib)
+        self.base.data("06_refs/fulltext/retrieval_manifest.json",records)
+        self.save()
+        self.assertIn("same PubMed article"," ".join(self.errors()))
+
     def test_fewer_planned_figures_needs_current_actual_count_comparison(self):
         self.doc["adaptation"]["displays"]["count_comparison"]={"scientific_reason":"A focused paper is enough."}
         self.save();self.assertTrue(any("fewer than recent comparators" in e for e in self.errors()))

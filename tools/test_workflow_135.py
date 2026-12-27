@@ -80,7 +80,12 @@ class WorkflowTests(unittest.TestCase):
     def test_separate_user_answers_and_design_binding(self):
         f=governance.QualityTests()
         f.project=self.project
-        f.public_context()
+        source = f.public_context()
+        idea = json.loads((self.project/studypolicy.CONTEXT).read_text())
+        # Exercise the two author decisions on actual clinical records.
+        idea["research_context"]["sources"] = [dict(source, name="Local cohort",
+            type="existing_records", identifiability="coded")]
+        atomic_json(self.project/studypolicy.CONTEXT, idea)
         (self.project/studypolicy.REPORT).unlink()
         pending=studypolicy.assess(self.project)["questions"]
         self.assertEqual([r["field"] for r in pending],["ethics","consent"])

@@ -1,5 +1,8 @@
 # S20 - Select the most realistic current SCIE journal
 
+For public data, read source protections and same-journal secondary analyses. Distinguish
+collection from reuse and required local decisions using reference/journal-adaptation.md.
+
 Before detailed guide extraction or expensive formatting, screen actual official candidate
 eligibility: accepted article type, uninvited-submission availability and any mandatory study
 design/data conditions. Resolve a true hard mismatch before production. Accepting a design

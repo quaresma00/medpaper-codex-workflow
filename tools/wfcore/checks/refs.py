@@ -24,7 +24,9 @@ RETRIEVALS = "06_refs/fulltext/retrieval_manifest.json"
 
 FENCE_RE = re.compile(r"```.*?```", re.S)
 BRACKET_CITE_RE = re.compile(r"\[([^\]]*@[^\]]*)\]")
-KEY_RE = re.compile(r"@([A-Za-z][\w:.#$%&+?<>~/-]*)")
+# Email addresses (including author title pages) are never citation keys. Pandoc
+# internal punctuation can occur within a bare key but does not end one.
+KEY_RE = re.compile(r"(?<![\w\\])@([A-Za-z](?:[\w:.#$%&+?<>~/-]*\w)?)")
 BIB_ENTRY_RE = re.compile(r"@(\w+)\s*\{\s*([^,\s}]+)\s*,", re.M)
 TITLE_REFERENCE_COUNT_RE = re.compile(
     r"(?im)^\s*(?:[-+*]\s+)?(?:\*\*)?"
@@ -234,7 +236,8 @@ def citekeys_resolve(ctx: Ctx) -> Result:
         return Result(True, "citekeys_resolve",
                       f"{len(used)} discovery citation(s) matched actual search and readable PubMed records")
 
-    known = bib_keys(ctx.read(BIB)) if ctx.p(BIB).is_file() else set()
+    exported = ctx.read(BIB) if ctx.p(BIB).is_file() else ""
+    known = bib_keys(exported)
     ver = _verified_map(ctx)
     unknown = sorted(k for k in used if k not in known)
     unverified = sorted(
@@ -254,6 +257,13 @@ def citekeys_resolve(ctx: Ctx) -> Result:
         )
         if not proof_ok:
             problems.append("reference proof invalid: " + "; ".join(proof_problems[:4]))
+        elif exported:
+            # The renderer reads BibTeX. A real key with a substituted title or
+            # DOI is still a false citation even after a successful S13 check.
+            from pubmed.build_library import to_bibtex
+            entries = sorted(ctx.read_json(LIB)["entries"], key=lambda row: row["citekey"])
+            if exported.strip() != to_bibtex(entries).strip():
+                problems.append("refs.bib differs from the verified library; regenerate with build_library.py --export")
     if problems:
         return Result(
             False,
@@ -392,6 +402,8 @@ def reference_provenance(ctx: Ctx) -> Result:
             ["Restore NCBI access and rerun the gate; do not replace it with a local boolean."],
         )
     live_problems = []
+    if len(live_records) != len(live):
+        live_problems.append("duplicate PMID in the independent PubMed response")
     for entry in entries:
         key, pmid = str(entry.get("citekey", "?")), str(entry.get("pmid", ""))
         source = live.get(pmid)

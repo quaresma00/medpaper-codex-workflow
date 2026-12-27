@@ -39,6 +39,27 @@ class IdentifierScopeTests(unittest.TestCase):
         _,client,source=self.parsed(pmc='')
         self.assertEqual(client['pmcid'],'');self.assertEqual(source['pmcid'],'')
 
+    def test_close_text_or_fabricated_pagination_never_verifies(self):
+        _, client, source = self.parsed()
+        for field, value in (("title", client["title"] + "s"), ("journal", client["journal"] + "s"),
+                             ("pages", "100-151"), ("issue", "2"), ("volume", "3"), ("journal_abbrev", "Mock")):
+            changed = dict(client, **{field: value})
+            with self.subTest(field=field):
+                self.assertFalse(verify.verify_entry(changed, source, False, Path("."))["verified"])
+                self.assertIn(field + " differs from PubMed payload", refproof.compare_entry_to_source(changed, source))
+
+    def test_invalid_elocation_does_not_override_valid_primary_doi(self):
+        raw, _, _ = self.parsed(elocation="10.1000/bad")
+        raw = raw.replace('EIdType="doi"', 'EIdType="doi" ValidYN="N"')
+        for row in (eutils.parse_pubmed_xml(raw)[0], refproof.parse_pubmed_payload(raw)["123"]):
+            self.assertEqual(row["doi"], "10.1000/main")
+
+    def test_expression_of_concern_is_not_primary_evidence(self):
+        raw, _, _ = self.parsed()
+        raw = raw.replace("</Article>", "<PublicationTypeList><PublicationType>Expression of Concern</PublicationType></PublicationTypeList></Article>")
+        for row in (eutils.parse_pubmed_xml(raw)[0], refproof.parse_pubmed_payload(raw)["123"]):
+            self.assertIn("EXPRESSION_OF_CONCERN", row["flags"])
+
     def test_missing_main_identifiers_never_fall_back_to_reference_identifiers(self):
         _,client,source=self.parsed(pmc='',doi='')
         for row in (client,source):self.assertEqual((row['doi'],row['pmcid']),('',''))

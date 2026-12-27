@@ -147,6 +147,38 @@ class NumericScopeTests(unittest.TestCase):
         self.write("07_manuscript/results.md", "# Results\nAmong 1,299 participants, the risk ratio was 1.87 (Table 1).")
         self.assertFalse(numbers_cross_match(self.context()).ok)
 
+    def test_table_crossmatch_respects_exact_table_and_sheet_and_sign(self):
+        from openpyxl import Workbook
+        plan = {"main_tables": [], "supp_tables": []}
+        for path, group, sheets in [
+                ("04_tables/main/Table1.xlsx", "main_tables", [("1", "11.26")]),
+                ("04_tables/main/Table11.xlsx", "main_tables", [("11", "33.71")]),
+                ("04_tables/supplementary/all.xlsx", "supp_tables", [("S1", "-2.41"), ("S2", "77.33")])]:
+            file = self.project / path
+            file.parent.mkdir(parents=True, exist_ok=True)
+            book = Workbook()
+            for index, (num, val) in enumerate(sheets):
+                sheet = book.create_sheet() if index else book.active
+                sheet.title = "Data " + num
+                sheet.append(["Change", val])
+                plan[group].append({"id":"Table "+num, "file":path, "sheet":sheet.title})
+            book.save(file)
+            book.close()
+        self.data("01_protocol/artifact_plan.json",plan)
+        for citation, value, ok in [
+                ("Table 11", "11.26", False), ("Table 1", "33.71", False),
+                ("Table 1", "11.2", False), ("Table 1", "11.3", True),
+                ("Table S1", "77.33", False), ("Supplementary Table 1", "11.26", False),
+                ("Supplementary Table 1", "−2.41", True), ("Suppl. Table 1", "−2.41", True),
+                ("Table S1", "2.41", False), ("Tables S1–S2", "77.33", True),
+                ("Table S2", "77.33", True), ("Table S3", "77.33", False),
+                ("Tables S1 and S2", "77.33", True), ("Tables S1–S2", "11.26", False)]:
+            with self.subTest(citation=citation,value=value):
+                self.write("07_manuscript/results.md",f"The change was {value} ({citation}).")
+                self.assertEqual(numbers_cross_match(self.context()).ok,ok)
+        self.write("07_manuscript/results.md","The change was 77.33 (Table S1); it was −2.41 (Table S2).")
+        self.assertFalse(numbers_cross_match(self.context()).ok)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

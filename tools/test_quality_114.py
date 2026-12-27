@@ -27,8 +27,7 @@ class QualityTests(unittest.TestCase):
                 "ethics_applicability":"not_required_by_applicable_policy","consent_applicability":"not_required_by_applicable_policy","applicability_reason":"The documented test policy applies specifically to this anonymous secondary use.",
                 "policy_evidence":[{"source":"https://example.org/policy","retrieved_at":"2026-10-24","file":"02_data/policy.txt","sha256":_sha256(policy),"excerpt":policy.read_text()}]}
         self.data("01_protocol/idea.json",{"design":"secondary database analysis","research_context":{"jurisdiction":"synthetic local policy","vulnerable_groups":False,"sources":[source]}})
-        choices=studypolicy.assess(self.project)["questions"]
-        studypolicy.save(self.project,{choices[0]["key"]:{"ethics":"not_required","consent":"not_required"}})
+        studypolicy.save(self.project)
         return source
     def test_order_is_tables_figures_results_then_reconcile(self):
         self.assertEqual([self.pipe.next_of(s).id for s in ("S08_methods","S10_tables","S11_figures","S09_results")],["S10_tables","S11_figures","S09_results","S12_reconcile"])
@@ -106,14 +105,25 @@ class QualityTests(unittest.TestCase):
         _,problems=mask(self.project,"07_manuscript/discussion.md","A previous study reported risk 2.3 [@prior].")
         self.assertTrue(problems)
     def test_exact_cited_source_does_not_whitelist_other_values(self):
-        full=self.text("06_refs/fulltext/prior.html","<html>In the synthetic source cohort the risk ratio was 2.3.</html>")
+        full=self.text("06_refs/fulltext/prior.html",'<html><head><meta name="citation_pmid" content="123"></head><body>'
+                       + "Synthetic cohort methods. " * 50 + "In the synthetic source cohort the risk ratio was 2.3.</body></html>")
         passage="The prior synthetic cohort reported a risk ratio of 2.3 [@prior]."
-        self.data("06_refs/library.json",{"entries":[{"citekey":"prior"}]})
-        self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[{"citekey":"prior","fulltext":"06_refs/fulltext/prior.html","sha256":_sha256(full),"access":"oa"}]})
+        self.data("06_refs/library.json",{"entries":[{"citekey":"prior","pmid":"123"}]})
+        record={"citekey":"prior","pmid":"123","fulltext":"06_refs/fulltext/prior.html","sha256":_sha256(full),"access":"oa"}
+        self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[record]})
         self.data("07_manuscript/claim_bindings.json",{"claims":[],"source_claims":[{"path":"07_manuscript/discussion.md","text":passage,"citekey":"prior","fulltext":"06_refs/fulltext/prior.html","sha256":_sha256(full),"locator":"Synthetic source Results first paragraph","excerpt":"In the synthetic source cohort the risk ratio was 2.3.","support":"Same endpoint and comparison in this controlled test only."}]})
-        with patch("wfcore.refproof.validate_local_proof",return_value=(True,[],{})),patch("pubmed.identity.errors",return_value=[]):
+        with patch("wfcore.refproof.validate_local_proof",return_value=(True,[],{})):
             self.assertEqual(mask(self.project,"07_manuscript/discussion.md",passage)[1],[])
             self.assertTrue(mask(self.project,"07_manuscript/discussion.md",passage+"\n\nAnother risk was 9.8 [@prior].")[1])
+            record["access"]="external"
+            self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[record]})
+            self.assertTrue(mask(self.project,"07_manuscript/discussion.md",passage)[1])
+            record["authorization_note"]="Synthetic copy supplied by the author for this test"
+            self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[record]})
+            self.assertEqual(mask(self.project,"07_manuscript/discussion.md",passage)[1],[])
+            self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[record,record]})
+            self.assertTrue(mask(self.project,"07_manuscript/discussion.md",passage)[1])
+            self.data("06_refs/fulltext/retrieval_manifest.json",{"retrievals":[record]})
             self.text("06_refs/fulltext/prior.html","Tampered source")
             self.assertTrue(mask(self.project,"07_manuscript/discussion.md",passage)[1])
     def test_legacy_number_allowlist_is_closed(self):

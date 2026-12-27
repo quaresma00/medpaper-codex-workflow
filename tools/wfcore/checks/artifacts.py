@@ -682,13 +682,15 @@ def _element_reading_problems(project, entry, pending):
 
 @check("bundle_complete")
 def bundle_complete(ctx: Ctx) -> Result:
+    from ..packagefreeze import expected_files
     rel = "08_submission/bundle/manifest.json"
     if not ctx.p(rel).exists():
         return Result(False, "bundle_complete", f"{rel} missing")
     try:
+        expected_files(ctx.project)
         man = ctx.read_json(rel)
-    except json.JSONDecodeError as exc:
-        return Result(False, "bundle_complete", f"{rel} invalid JSON: {exc}")
+    except (OSError, ValueError, KeyError) as exc:
+        return Result(False, "bundle_complete", f"{rel}: {exc}")
     items = man.get("items", [])
     problems = []
     roles = {str(i.get("role", "")).lower() for i in items if i.get("upload", True)}
@@ -752,6 +754,15 @@ def bundle_matches_freeze(ctx: Ctx) -> Result:
     return Result(True, "bundle_matches_freeze", f"{count} approved upload file(s) unchanged in read-only release")
 
 
+def _audit_id(verdict, label):
+    """An ID in a prior-review note, example or a conflicting second line is not a verdict."""
+    cleaned = verdict.replace("`", "").replace("**", "")
+    lines = re.findall(rf"(?im)^[ \t]*(?:[-*+][ \t]+)?{re.escape(label)}[ \t]*:[ \t]*(.*)$", cleaned)
+    if len(lines) != 1 or not re.fullmatch(r"[a-fA-F0-9]{64}", lines[0].strip()):
+        return None
+    return lines[0].strip().upper()
+
+
 @check("submission_audit_matches_freeze")
 def submission_audit_matches_freeze(ctx: Ctx) -> Result:
     freeze_rel = "08_submission/package_review_freeze.json"
@@ -767,25 +778,33 @@ def submission_audit_matches_freeze(ctx: Ctx) -> Result:
     version=ctx.state.data.get("engine_pin",ctx.state.data.get("pipeline_version","0"))
     current_reader_rules=version_tuple(str(version)) >= (1,19,0)
     bodies={}
+    reviewed_freeze = reviewed_context = None
     if current_reader_rules:
         try:
-            bodies=sections(audit)
+            bodies=sections(re.sub(r"(?ms)^[ \t]*~~~[^\n]*\n.*?^[ \t]*~~~[ \t]*$", "", audit))
         except ValueError as exc:
             return Result(False,"submission_audit_matches_freeze",str(exc))
         verdicts=re.findall(r"(?mi)^\s*(PASS|REVISE|BLOCKED)\s*$",bodies.get("Verdict",""))
         if verdicts != ["PASS"]:
             return Result(False,"submission_audit_matches_freeze",
                           "The genuine audit Verdict must explicitly PASS; missing/ambiguous/REVISE/BLOCKED cannot inherit a PASS from state or presentation lineage")
+        reviewed_freeze = _audit_id(bodies["Verdict"], "Freeze ID")
+        reviewed_context = _audit_id(bodies["Verdict"], "Audit context ID")
+        if not reviewed_freeze or not reviewed_context:
+            return Result(False, "submission_audit_matches_freeze",
+                          "Verdict needs one Freeze ID and one Audit context ID for the actual reading")
+    def matches(identity, actual):
+        return bool(identity) and (identity == actual if current_reader_rules else identity in audit)
     amendment = freeze.get("presentation_approval", {})
     inherited = False
-    if freeze_id not in audit and amendment:
+    if not matches(freeze_id, reviewed_freeze) and amendment:
         try:
             revision = ctx.read_json(f".wf/revisions/{amendment['round']}.json")
             inherited = (revision.get("status") == "complete" and revision.get("validation", {}).get("ok")
                          and revision.get("content_classification", {}).get("class") == "presentation"
-                         and any(identity in audit for identity in amendment.get("ancestors", [])))
+                         and any(matches(identity, reviewed_freeze) for identity in amendment.get("ancestors", [])))
         except (OSError, ValueError, KeyError): pass
-    if len(freeze_id) != 64 or (freeze_id not in audit and not inherited):
+    if len(freeze_id) != 64 or (not matches(freeze_id, reviewed_freeze) and not inherited):
         return Result(
             False,
             "submission_audit_matches_freeze",
@@ -793,12 +812,16 @@ def submission_audit_matches_freeze(ctx: Ctx) -> Result:
             ["Put `Freeze ID: <freeze_id>` under the audit Verdict heading after reviewing that frozen package."],
         )
     from ..packagefreeze import sync_evidence
-    evidence = sync_evidence(ctx.project)
-    if evidence["audit_context_id"] not in audit and not (inherited and bool(amendment.get("prior_audit_context")) and amendment.get("prior_audit_context") in audit
-                                                         and amendment.get("current_audit_context") == evidence["audit_context_id"]):
+    try:
+        evidence = sync_evidence(ctx.project)
+    except (OSError, ValueError, KeyError) as exc:
+        return Result(False, "submission_audit_matches_freeze", f"audit context unreadable: {exc}")
+    if not matches(evidence["audit_context_id"], reviewed_context) and not (
+            inherited and matches(amendment.get("prior_audit_context"), reviewed_context)
+            and amendment.get("current_audit_context") == evidence["audit_context_id"]):
         return Result(False, "submission_audit_matches_freeze",
-                      "audit context changed or is missing; recheck changed journal requirements without asking the user to reapprove unchanged uploads")
-    if not inherited and current_reader_rules:
+                      "audit context changed or is missing; recheck changed journal requirements or portal fields without asking the user to reapprove unchanged uploads")
+    if current_reader_rules:
         required=("Reader comprehension","Medical presentation","Editorial screening and low-level errors")
         missing=[heading for heading in required if len(bodies.get(heading,""))<80]
         if missing:

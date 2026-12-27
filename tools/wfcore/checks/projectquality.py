@@ -54,16 +54,16 @@ def research_context_known(ctx):
 def study_governance(ctx):
     from ..studypolicy import assess,REPORT
     try:
-        actual=assess(ctx.project); saved=load(ctx.project,REPORT)
+        actual=assess(ctx.project, authors=ctx.stage.id=="S21_authors"); saved=load(ctx.project,REPORT)
         problems=actual["unresolved"]+([] if actual==saved else ["Governance assessment stale; run tools/study_policy.py"])
         if not problems and ctx.stage.id=="S21_authors":
             from ..studypolicy import author_declarations
             facts=load(ctx.project,"00_input/author_info.json")
-            merged=author_declarations(ctx.project,facts)
+            merged=author_declarations(ctx.project,facts,authors=True)
             if merged!=facts:
                 problems.append("Missing author declarations. Run tools/study_policy.py --apply and verify the wording")
     except (OSError,ValueError,KeyError) as exc: problems=[str(exc)]
-    return Result(not problems,"study_governance","; ".join(problems) or "Separate author ethics and consent decisions with source-specific data access evidence")
+    return Result(not problems,"study_governance","; ".join(problems) or "Source access verified and applicable author decisions resolved")
 
 @check("variable_definitions")
 def variable_definitions(ctx):

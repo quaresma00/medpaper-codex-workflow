@@ -106,17 +106,21 @@ def display_language_inputs(project,layer="science",final=False,report=None):
     return result
 
 
-def display_surfaces(project,entry,layer="science",final=False):
+def display_surfaces(project,entry,layer="science",final=False,*,workbooks=None):
     """Actual visible cell/text locations, including all supplementary display items."""
     from .benchmark import display_source
     rel=display_source(project,entry,layer,final)
     _,file=_safe_path(project,rel)
     if file.suffix.lower()==".xlsx":
         from openpyxl import load_workbook
+        if workbooks is not None and rel in workbooks:
+            return rel,workbooks[rel]
         book=load_workbook(file,read_only=True,data_only=False)
         try:
-            return rel,[(f"{sheet.title}!{cell.coordinate}",str(cell.value)) for sheet in book
-                        for row in sheet for cell in row if cell.value is not None]
+            surfaces=[(f"{sheet.title}!{cell.coordinate}",str(cell.value)) for sheet in book
+                      for row in sheet for cell in row if cell.value is not None]
+            if workbooks is not None: workbooks[rel]=surfaces
+            return rel,surfaces
         finally: book.close()
     if file.suffix.lower() in {".png",".tif",".tiff",".jpg",".jpeg"}:
         evidence=_figure_text_inputs(project,entry,rel)
@@ -285,7 +289,7 @@ def diagnose(text, rel):
     return list(unique.values())
 
 
-def scan(project,layer="science",final=False,report=None):
+def scan(project,layer="science",final=False,report=None,*,workbooks=None):
     from .benchmark import display_source
     plan=load(project,"01_protocol/artifact_plan.json" if layer=="science" else "08_submission/integration/artifact_plan.json")
     folder="07_manuscript" if layer=="science" else "08_submission/integration"
@@ -302,15 +306,19 @@ def scan(project,layer="science",final=False,report=None):
         from .clinicalpresentation import vocabulary
         dictionary=vocabulary(project,journal=layer=="journal")
     patterns=_dictionary_patterns(dictionary)
+    scanned_books=set()
     for group in ("main_figures","supp_figures","main_tables","supp_tables"):
         for entry in plan.get(group,[]):
             rel=display_source(project,entry,layer,final)
             if not extended:
                 files.add(rel);continue
-            source,surfaces=display_surfaces(project,entry,layer,final)
+            # All sheets are scanned together, once per physical workbook.
+            if rel in scanned_books: continue
+            source,surfaces=display_surfaces(project,entry,layer,final,workbooks=workbooks)
             for locator,text in surfaces:
                 issues.extend(diagnose_display(text,source,locator,dictionary,patterns))
             if Path(rel).suffix.lower()==".xlsx":
+                scanned_books.add(rel)
                 issues.extend(row for row in diagnose(visible(project/rel),rel) if row["kind"]=="summary_footnote")
     if final:
         for row in _reader_uploads(project):
@@ -359,6 +367,7 @@ def verify(project, report, layer="science", final=False):
     if report.get("medical_style_version")!=1: problems.append("Complete current medical presentation checks using reference/medical-reader-presentation.md; do not auto-upgrade old evidence")
     plan=load(project,"01_protocol/artifact_plan.json" if layer=="science" else "08_submission/integration/artifact_plan.json")
     observed_checks={}
+    workbooks={}
     language=display_language_enabled(project,report)
     for group in ("main_figures","supp_figures","main_tables","supp_tables"):
         kind="table" if "tables" in group else "figure"
@@ -382,9 +391,11 @@ def verify(project, report, layer="science", final=False):
                 if not isinstance(quote,str) or len(quote.strip())<3 or not str(locator).strip() or not substantive(reading):
                     problems.append(f"{entry['id']}: quote actual visible wording at its location and state what a medical reader understands; this supplements, not replaces, the three medical checks")
                 else:
-                    _,surfaces=display_surfaces(project,entry,layer,final)
-                    if surfaces:
-                        matching=[text for location,text in surfaces if location==locator]
+                    source,surfaces=display_surfaces(project,entry,layer,final,workbooks=workbooks)
+                    if surfaces or source in workbooks:
+                        sheet=entry.get("sheet") if source in workbooks else None
+                        matching=[text for location,text in surfaces if location==locator
+                                  and (not sheet or location.rsplit("!",1)[0]==sheet)]
                         normalized=lambda text:re.sub(r"\s+"," ",text).strip()
                         if not matching or not any(normalized(quote) in normalized(text) for text in matching):
                             problems.append(f"{entry['id']}: visible wording quote/location does not match the actual current cell/text layer")
@@ -395,7 +406,7 @@ def verify(project, report, layer="science", final=False):
                         from PIL import Image
                         _,image=_safe_path(project,display_source(project,entry,layer,final))
                         with Image.open(image) as opened: opened.verify()
-    for issue in scan(project,layer,final,report):
+    for issue in scan(project,layer,final,report,workbooks=workbooks):
         decision=report.get("style_resolutions",{}).get(issue["id"],{})
         if decision.get("action")!="retained" or not substantive(decision.get("reason")) or not str(decision.get("evidence_location","")).strip():
             problems.append(f"{issue['path']} {issue['locator']}: {issue['kind']}; fix at source or justify its actual medical use against this issue ID")

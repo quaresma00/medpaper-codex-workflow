@@ -1,9 +1,9 @@
 # S20 - Choose a legitimate current SCIE journal and isolate its adaptation
 
-Read title-page, authorship, ethics, consent, funding, disclosure, data/code and linked
-publication policies for this article. Run `tools/journal.py declarations` after capture.
-Decide each source/field and every required placement with the real clauses before seal.
-Record actual word-count scope or ambiguity. Use the same process on transfer.
+Capture title-page, authorship, ethics, consent, funding, disclosure, data/code and linked
+policies. Run `tools/journal.py declarations`. Map each clause, location and actual count
+scope before seal. For public data check source policy and same-journal papers. Use
+`check.fact_scope` to separate collection, reuse and local decisions. Repeat on transfer.
 
 Use `reference/journal-adaptation.md` for this stage and later journal switches. After the
 user chooses the target, begin its exact journal/article/initial-or-revision context, capture

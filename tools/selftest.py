@@ -598,10 +598,8 @@ def run_reference_proof(proj: Path) -> None:
     }
     library_path = refs / "library.json"
     library_path.write_text(json.dumps(library, indent=2), encoding="utf-8")
-    (refs / "refs.bib").write_text(
-        f"@article{{{key}, title={{Integrity safeguards for clinical reference verification}}, "
-        f"author={{Smith, Alice}}, journal={{Journal of Evidence Integrity}}, year={{2025}}, "
-        f"doi={{{real_doi}}}, pmid={{{pmid}}}}}\n", encoding="utf-8")
+    from pubmed.build_library import to_bibtex
+    (refs / "refs.bib").write_text(to_bibtex(library["entries"]), encoding="utf-8")
     cited = manuscript / "proof.md"
     cited.write_text(f"# Introduction\n\nA verified source is cited [@{key}].\n", encoding="utf-8")
     (refs / "verified.json").write_text(
@@ -2421,7 +2419,9 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_benchmark_136.py","layer-specific comparator evidence and measured manuscript counts"),
+        for script,label in (("test_public_governance_137.py","public source evidence and scoped author decisions across journal changes"),
+                             ("test_submission_integrity_136.py","audit version and actual final upload integrity"),
+                             ("test_benchmark_136.py","layer-specific comparator evidence and measured manuscript counts"),
                              ("test_declarations_136.py","journal disclosures from official clauses to actual Word and pending actions"),
                              ("test_medical_136.py","reader-first displays and clinical argument against comparator"),
                              ("test_referenceformat_136.py","rendered bibliography locators against verified records"),

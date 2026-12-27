@@ -86,6 +86,29 @@ class DisplayLanguageTests(unittest.TestCase):
         report=self.report();report["display_findings"]["Table 1"]["visible_wording"]["quote"]="unobserved synthetic endpoint"
         self.assertTrue(any("quote/location" in e for e in m.verify(self.project,report)))
 
+    def test_shared_workbook_cannot_borrow_wording_from_another_table(self):
+        from openpyxl import load_workbook
+        from unittest.mock import patch
+        path=self.table()
+        book=load_workbook(path)
+        sheet=book.create_sheet("Follow-up")
+        sheet["A3"]="Outpatient treatment"
+        book.save(path)
+        book.close()
+        first=self.plan.pop("main_tables")[0]
+        self.plan["supp_tables"]=[dict(first,id="Table S1"),dict(first,id="Table S2",sheet="Follow-up")]
+        self.data("01_protocol/artifact_plan.json",self.plan)
+        report=self.report()
+        findings=report["display_findings"]
+        findings["Table S1"]=findings.pop("Table 1")
+        findings["Table S2"]=self.report()["display_findings"]["Table 1"]
+        findings["Table S2"]["medical_checks"]["denominators_and_summaries"]="The eligible group is restricted to those with follow-up."
+        self.assertTrue(any("Table S2: visible wording quote/location" in e for e in m.verify(self.project,report)))
+        findings["Table S2"]["visible_wording"].update(locator="Follow-up!A3",quote="Outpatient treatment")
+        with patch("openpyxl.load_workbook",wraps=load_workbook) as read:
+            self.assertEqual(m.verify(self.project,report),[])
+            self.assertLessEqual(read.call_count,2)
+
     def test_one_quote_does_not_replace_actual_statistic_and_denominator_reading(self):
         self.table();report=self.report()
         del report["display_findings"]["Table 1"]["medical_checks"]["denominators_and_summaries"]

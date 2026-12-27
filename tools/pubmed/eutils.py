@@ -286,7 +286,7 @@ def _one_record(art, cache_file: str) -> dict:
 
     doi = ""
     for el in art.findall("MedlineCitation/Article/ELocationID"):
-        if el.get("EIdType") == "doi":
+        if el.get("EIdType") == "doi" and el.get("ValidYN") != "N":
             doi = (el.text or "").strip()
     pmcid = ""
     # ReferenceList/Reference also has ArticleIdList. Descendant searches here
@@ -305,7 +305,8 @@ def _one_record(art, cache_file: str) -> dict:
     flags = []
     if any("Retract" in t for t in ptypes) or "RetractionIn" in corrections:
         flags.append("RETRACTED_OR_RETRACTION")
-    if "ExpressionOfConcernIn" in corrections:
+    if ("ExpressionOfConcernIn" in corrections or "ExpressionOfConcernFor" in corrections
+            or "Expression of Concern" in ptypes):
         flags.append("EXPRESSION_OF_CONCERN")
     if "Preprint" in ptypes:
         flags.append("PREPRINT")

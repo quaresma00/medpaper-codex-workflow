@@ -1,16 +1,18 @@
 # S23 - Build and verify only actual journal uploads
 
-Read the actual title page, Methods, declarations, letter and forms against each clause.
-Check subordinate labels and page breaks visually. Inspect any special bibliography locators
-against the matching verified source. Compare `tools/manuscript/benchmark.py metrics --layer
-journal --final` with the adaptation. Resolve uncertain counts and required fields before
-handoff. Report PENDING author tasks and portal actions separately from file checks.
+Compare the title page, Methods, declarations, letter and forms with current clauses.
+Inspect labels and pagination visually. Verify bibliography locators against real sources.
+Run `tools/manuscript/benchmark.py metrics --layer journal --final`. Resolve ambiguous
+counts and required fields. Report pending author and portal tasks separately.
 
 Use `reference/journal-adaptation.md` to verify the sealed guide and selected CSL/template.
 Resolve medical prose, display meaning and citations. Freeze content, author/blinding facts,
 official rules and exact uploads before building once from the actual entrypoint. Keep one
 dependency path and rebuild only affected outputs. Measure uploads once and inspect manual
 guide clauses on the final rendered pages.
+
+In `bundle/manifest.json` record the active `journal_context_id`, project-relative paths
+with forward slashes and boolean upload flags. Keep Office lock files out of the list.
 
 Follow `submission_layout`. Use author_info for nonblinded front matter. Upload a separate
 title page only if required or blinded. Default to separate images, one table per page after

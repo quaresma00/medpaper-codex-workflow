@@ -47,15 +47,14 @@ these same acquired sources and extend only genuinely missing method/display evi
      to fill a generic checklist. This is not public registration or an extra approval stop.
    - `Sample size / power`: if the dataset is fixed, state the precision it affords
      rather than pretending to a prospective calculation.
-   - Once the design and sources are known, run `tools/study_policy.py --questions`.
-     Ask the author the two separate Chinese questions together for each source using the
-     returned choices (question tool or numbered chat). No default or inferred answer.
-     Ethics: 已获审批 / 正式豁免 / 本次无需另审 / 等待审批 / 不确定。
-     Consent: 已取得 / 正式豁免 / 本次无需另取 / 尚未取得 / 不确定。
-     The executor records only actual replies via `--answers-file` as described in
-     `reference/quality-before-writing.md`. Keep unresolved choices pending. Do not ask
-     the user to edit JSON or routinely request approval documents. Assess source access
-     and redistribution independently. Reuse confirmed choices while applicable.
+   - Check official data documentation and the comparable papers identified at S02.
+     Public anonymous/deidentified secondary data do not trigger routine ethics or consent
+     questions. Record real access, protection and redistribution evidence for each source.
+     If public identifiability is unknown, investigate it first. Ask only missing private
+     facts for the affected sources, using the exact options from `tools/study_policy.py
+     --questions`. Record real replies with `--answers-file`. Never infer a waiver.
+     Run `tools/study_policy.py` even for an empty question list to save governance.json
+     and resolve outstanding evidence. See reference/quality-before-writing.md.
 3. Write `project/02_data/acquisition_plan.md` with exactly these headings:
    `Source`, `Access route`, `Licence and ethics`, `Protocol-defined data universe`,
    `Exact retrieval steps`, `Pagination and completeness proof`, `Expected shape`,

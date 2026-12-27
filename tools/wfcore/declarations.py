@@ -116,6 +116,11 @@ def validate(project, context, req, texts=None):
             errors.append(f"{row.get('id')}: use a statements rule with one declaration field")
             continue
         key = declaration_key(key)
+        if "fact_scope" in c and (key not in {"ethics_approval", "informed_consent"} or
+                c["fact_scope"] not in ("source_collection", "secondary_use", "author_institution")):
+            errors.append(f"{key}: invalid ethics/participation fact_scope")
+        if c.get("fact_scope") == "author_institution" and not str(row.get("evidence_note") or "").strip():
+            errors.append(f"{key}: explain which local institutional fact the quoted clause explicitly requires")
         pair = (row.get("source_id"), key)
         if pair in candidates and not re.search(TERMS[key], row.get("quote",""), re.I) and not row.get("evidence_note"):
             errors.append(f"{key}: quote the corresponding clause or explain its specific wording in evidence_note")

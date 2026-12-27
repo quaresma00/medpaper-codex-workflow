@@ -18,8 +18,8 @@ Everything the Introduction and Discussion say about the literature comes from h
 .\.venv\Scripts\python.exe tools/pubmed/build_library.py --add-query "<uncovered argument area>"
 .\.venv\Scripts\python.exe tools/pubmed/build_library.py --add-ids 12345678,23456789
 ```
-   Anything already cited in `feasibility.md`, `method_scan.md` or `methods.md` is pulled in
-   automatically so no existing citekey is orphaned.
+   Review any cited keys reported missing. Resolve each to the actual article and add
+   its PMID, or correct the source citation. A citekey alone cannot identify an article.
    For a no-abstract record, obtain and register its legal full text before verification:
 ```
 .\.venv\Scripts\python.exe tools/pubmed/fulltext.py fetch --citekey <generated-key>
@@ -33,7 +33,7 @@ Everything the Introduction and Discussion say about the literature comes from h
 .\.venv\Scripts\python.exe tools/pubmed/verify.py
 ```
    This command always performs a fresh PubMed EFetch, compares PMID, DOI, PMCID, title,
-   journal, year, the complete ordered author list and actual abstract text, and writes
+   journal, year, volume, issue, pages, the complete ordered author list and actual abstract text, and writes
    `06_refs/verified.json` together with
    the exact `library.json` hash and hashes/fingerprints of the cached raw PubMed XML.
    Confirm the stored proof by running:
@@ -43,7 +43,9 @@ Everything the Introduction and Discussion say about the literature comes from h
    `verified: true` by itself has no authority. The S13 gate independently contacts PubMed
    a second time and recomputes the comparisons. If NCBI cannot be reached, the gate fails
    closed; it must never be replaced with a handwritten boolean, fabricated DOI, copied
-   metadata, or an alternate script. Entries that fail are quarantined, never hand-patched.
+   metadata, or an alternate script. Failed entries remain unusable. Resolve missing
+   evidence or use `verify.py --quarantine` to isolate failed entries, then verify the
+   remaining library. Never hand-patch bibliographic fields.
    Read PMCID/fallback DOI only from the primary article's own identifier list, never
    from its ReferenceList. If an old engine stored cited-paper identifiers, use the
    managed `build_library.py --refresh-identifiers <existing-PMIDs>` repair described in
@@ -52,7 +54,8 @@ Everything the Introduction and Discussion say about the literature comes from h
    existing scoped references revision, not a reset or overwritten scientific freeze.
    S25 also always performs a new independent live check. Intermediate gates may reuse
    hash-bound independent live XML for at most 24 hours only while all identities match.
-4. Export both formats from `library.json` - never hand-edit them:
+4. Acquisition already exports both formats. If an export needs regeneration, this command
+   preserves the verified library and its receipt. Never hand-edit the exports:
 ```
 .\.venv\Scripts\python.exe tools/pubmed/build_library.py --export
 ```

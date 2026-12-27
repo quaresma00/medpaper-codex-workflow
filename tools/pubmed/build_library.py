@@ -2,8 +2,8 @@
 """Build 06_refs/library.json and export refs.bib / refs.ris.
 
 Records without an abstract remain candidates pending registered full-text evidence; never
-write a substitute abstract. Citekeys already
-used anywhere in the project are pulled in automatically so no citation is orphaned.
+write a substitute abstract. Existing citations are checked for missing keys. A key alone
+cannot identify a PubMed article; orphaned citations require an actual PMID or correction.
 
     .venv/Scripts/python.exe tools/pubmed/build_library.py --add-ids <selected PMIDs>
     .venv/Scripts/python.exe tools/pubmed/build_library.py --add-query "<uncovered argument>"
@@ -31,7 +31,6 @@ LIB = "library.json"
 MANUSCRIPT_GLOBS = [
     "01_protocol/*.md", "03_analysis/*.md", "07_manuscript/*.md",
 ]
-CITE_RE = re.compile(r"@([A-Za-z][\w:.#$%&+?<>~/-]*)")
 
 
 def lib_path() -> Path:
@@ -41,20 +40,32 @@ def lib_path() -> Path:
 def load_library() -> dict:
     p = lib_path()
     if p.exists():
-        try:
-            return json.loads(p.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            pass
+        # Never replace an unreadable existing library with an empty collection.
+        lib = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(lib, dict) or not isinstance(lib.get("entries"), list):
+            raise ValueError("Invalid library.json: expected a library with an entries list")
+        return lib
     return {"built_at": eu.now(), "queries": [], "entries": []}
 
 
-def save_library(lib: dict) -> None:
-    lib["updated_at"] = eu.now()
-    lib_path().write_text(json.dumps(lib, indent=2, ensure_ascii=False), encoding="utf-8")
+def guard_library_outputs(outputs: list[Path]) -> None:
+    """A fresh verification receipt may renew. The accepted library/exports may not."""
+    from wfcore import revision
+    from wfcore.scientificfreeze import FREEZE_REL
+
+    project = eu.project_root()
+    revision.guard_outputs(project, outputs)
+    if (project / FREEZE_REL).exists():
+        batch = revision.active(project) or {}
+        if not (revision.permits(project, "S13_reflib") and any(
+                item.get("kind") == "references" and item.get("owning_stage") == "S13_reflib"
+                for item in batch.get("items", []))):
+            raise ValueError("Scientific master is frozen; open and seal a scoped references revision permitting S13_reflib")
 
 
 def used_citekeys() -> set[str]:
     """Citekeys already referenced in project prose - these must stay in the library."""
+    from wfcore.checks.refs import citekeys
     out: set[str] = set()
     for pattern in MANUSCRIPT_GLOBS:
         for p in eu.project_root().glob(pattern):
@@ -62,8 +73,7 @@ def used_citekeys() -> set[str]:
                 text = p.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
-            for m in re.finditer(r"\[([^\]]*@[^\]]*)\]", text):
-                out.update(CITE_RE.findall(m.group(1)))
+            out.update(citekeys(text))
     return out
 
 
@@ -121,9 +131,8 @@ def refresh_identifiers(lib: dict, pmids: list[str]) -> int:
     This is intentionally separate from duplicate-skipping acquisition. It neither
     edits a verification receipt nor grants verified status; verify.py must run again.
     """
-    from wfcore import refproof, revision
+    from wfcore import refproof
     from wfcore.packagefreeze import _safe_path
-    from wfcore.scientificfreeze import FREEZE_REL
 
     project = eu.project_root()
     ids = list(dict.fromkeys(str(p).strip() for p in pmids if str(p).strip()))
@@ -140,13 +149,7 @@ def refresh_identifiers(lib: dict, pmids: list[str]) -> int:
     outputs = [lib_path(), refs / "refs.bib", refs / "refs.ris"]
     if proof.exists():
         outputs.append(proof)
-    revision.guard_outputs(project, outputs)
-    if (project / FREEZE_REL).exists():
-        batch = revision.active(project) or {}
-        if not (revision.permits(project, "S13_reflib") and any(
-                item.get("kind") == "references" and item.get("owning_stage") == "S13_reflib"
-                for item in batch.get("items", []))):
-            raise ValueError("Scientific master is frozen; open and seal a scoped references revision permitting S13_reflib")
+    guard_library_outputs(outputs)
 
     # Preserve previous outputs during network/identity failures; detect edits made
     # while the fresh request is in flight rather than overwriting an author's work.
@@ -210,12 +213,12 @@ def refresh_identifiers(lib: dict, pmids: list[str]) -> int:
         refs / "refs.bib": to_bibtex(entries).encode("utf-8"),
         refs / "refs.ris": to_ris(entries).encode("utf-8"),
     }
-    _commit_identifier_refresh(contents, proof, previous)
+    _commit_reference_outputs(contents, previous, remove=[proof])
     return len(ids)
 
 
-def _commit_identifier_refresh(contents: dict[Path, bytes], proof: Path,
-                               previous: dict[Path, bytes | None]) -> None:
+def _commit_reference_outputs(contents: dict[Path, bytes], previous: dict[Path, bytes | None],
+                              *, remove: tuple | list = ()) -> None:
     """Stage all exports before replacing files; roll back a failed commit."""
     staged: dict[Path, Path] = {}
     changed: list[Path] = []
@@ -226,14 +229,15 @@ def _commit_identifier_refresh(contents: dict[Path, bytes], proof: Path,
                 stream.write(content)
         if any((p.read_bytes() if p.exists() else None) != old for p, old in previous.items()):
             raise ValueError("Reference outputs changed during refresh; retry against the current library")
-        if proof not in previous and proof.exists():
+        if any(p not in previous and p.exists() for p in remove):
             raise ValueError("Verification receipt appeared during refresh; retry against the current library")
         for path, temporary in staged.items():
             os.replace(temporary, path)
             changed.append(path)
-        if proof in previous:
-            proof.unlink()
-            changed.append(proof)
+        for old in remove:
+            if previous.get(old) is not None:
+                old.unlink()
+                changed.append(old)
     except BaseException:
         for path in reversed(changed):
             original = previous[path]
@@ -317,10 +321,25 @@ def to_ris(entries: list[dict]) -> str:
     return "\n\n".join(out) + "\n"
 
 
-def export(lib: dict) -> None:
+def _publish(lib: dict, previous: dict[Path, bytes | None], *, changed: bool) -> None:
+    """Re-exporting is read-only for metadata and must preserve a valid verification."""
     entries = sorted(lib["entries"], key=lambda e: e["citekey"])
-    (eu.refs_dir() / "refs.bib").write_text(to_bibtex(entries), encoding="utf-8")
-    (eu.refs_dir() / "refs.ris").write_text(to_ris(entries), encoding="utf-8")
+    refs = eu.refs_dir()
+    contents = {}
+    for name, text in (("refs.bib", to_bibtex(entries)), ("refs.ris", to_ris(entries))):
+        path = refs / name
+        if (previous.get(path) or b"").replace(b"\r\n", b"\n") != text.encode("utf-8"):
+            contents[path] = text.encode("utf-8")
+    remove = []
+    if changed:
+        lib["updated_at"] = eu.now()
+        contents[lib_path()] = json.dumps(lib, indent=2, ensure_ascii=False).encode("utf-8")
+        proof = refs / "verified.json"
+        if previous.get(proof) is not None:
+            remove.append(proof)
+    if contents:
+        guard_library_outputs([*contents, *remove])
+        _commit_reference_outputs(contents, previous, remove=remove)
     print(f"exported {len(entries)} entries -> 06_refs/refs.bib, 06_refs/refs.ris")
 
 
@@ -366,6 +385,9 @@ def main() -> int:
     ap.add_argument("--drop", action="append", default=[], help="remove a citekey")
     args = ap.parse_args()
 
+    refs = eu.refs_dir()
+    previous = {p: p.read_bytes() if p.exists() else None for p in
+                (refs / name for name in (LIB, "refs.bib", "refs.ris", "verified.json"))}
     lib = load_library()
     if args.refresh_identifiers is not None:
         if args.topic or args.add_query or args.add_ids or args.drop or args.export or args.uncited_reason:
@@ -391,6 +413,17 @@ def main() -> int:
         print("Uncited usage explanations recorded; verified bibliographic metadata unchanged")
         return 0
 
+    if not (args.topic or args.add_query or args.add_ids or args.drop):
+        if args.export:
+            if previous[lib_path()] is None:
+                raise ValueError("Cannot export without an existing library.json")
+            _publish(lib, previous, changed=False)
+        if args.report or not args.export:
+            report(lib)
+        return 0
+
+    guard_library_outputs([lib_path()])
+    original = copy.deepcopy(lib)
     for key in args.drop:
         before = len(lib["entries"])
         lib["entries"] = [e for e in lib["entries"] if e["citekey"] != key]
@@ -431,13 +464,7 @@ def main() -> int:
         print("   " + ", ".join(sorted(missing)))
         print("   Add them with --add-ids <pmid>, or fix the citation. Never leave a dangling key.")
 
-    if args.report and not (queries or args.add_ids or args.drop or args.export):
-        report(lib)
-        return 0
-
-    save_library(lib)
-    if args.export or queries or args.add_ids or args.drop:
-        export(lib)
+    _publish(lib, previous, changed=lib != original)
     if args.report:
         report(lib)
 

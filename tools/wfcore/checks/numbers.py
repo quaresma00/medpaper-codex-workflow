@@ -313,53 +313,54 @@ def numbers_cross_match(ctx: Ctx) -> Result:
     except Exception:  # noqa: BLE001
         return Result(False, "numbers_cross_match", "artifact_plan.json unreadable")
 
-    table_files: dict[str, list] = {}
+    from ..displayrefs import callouts
+    from ..manuscript_scope import prose_sentences
+    table_files: dict[str, set[str]] = {}
+    workbooks = {}
     for entry in plan.get("main_tables", []) + plan.get("supp_tables", []):
         label = str(entry.get("id", "")).strip()
         fp = entry.get("file")
         if not label or not fp:
             continue
         p = ctx.p(fp)
-        if p.exists():
-            try:
-                table_files[label.lower()] = [v for _, _, v in xlsxlite.numeric_cell_values(p)]
-            except Exception:  # noqa: BLE001
-                table_files[label.lower()] = []
+        try:
+            # Supplementary tables share a workbook. Keep a separate pool for
+            # each declared sheet, reading the workbook only once.
+            if p not in workbooks:
+                workbooks[p] = xlsxlite.Workbook(p)
+            book = workbooks[p]
+            sheet = book.sheet(entry["sheet"]) if entry.get("sheet") else (
+                book.sheets[0] if len(book.sheets) == 1 else None)
+            if sheet is None:
+                return Result(False, "numbers_cross_match", f"{label}: select the exact sheet in {fp}")
+            table_files[label.casefold()] = {
+                match[1].replace("−", "-") for cell in sheet.cells if cell.value
+                for match in NUM_RE.finditer(_scrub(str(cell.value)))}
+        except Exception as exc:  # noqa: BLE001 - unreadable values cannot prove agreement
+            return Result(False, "numbers_cross_match", f"{label}: cannot read {fp}: {exc}")
 
     if not table_files:
         return Result(False, "numbers_cross_match", "no rendered tables found to cross-match against")
 
-    allowed = set()  # crossmatched Results cannot borrow a Methods constant exemption
-    text = FENCE_RE.sub(" ", ctx.read(rel))
-    sentences = re.split(r"(?<=[.;])\s+", text)
+    text = CITE_RE.sub(" ", FENCE_RE.sub(" ", ctx.read(rel)))
     problems: list[str] = []
     checked = 0
-    for sent in sentences:
-        refs = re.findall(r"\b((?:supplementary\s+)?table\s*S?\d+)\b", sent, re.I)
+    # Keep independently cited clauses distinct. A value in the second table
+    # cannot support the first clause just because they share a sentence.
+    for sent in (part for sentence in prose_sentences(text) for part in sentence.split(";")):
+        refs = {f"Table {number}" for kind, number, _ in callouts(sent) if kind == "Table"}
         if not refs:
             continue
-        pool: set[str] = set()
-        matched_label = None
-        for r in refs:
-            key = re.sub(r"\s+", " ", r.strip().lower())
-            for label, vals in table_files.items():
-                if key.endswith(label.split()[-1]) or label in key:
-                    matched_label = label
-                    for v in vals:
-                        for m in NUM_RE.finditer(normalize_grouping(str(v))):
-                            pool.add(m.group(1))
-        if not pool:
+        missing = [ref for ref in sorted(refs) if ref.casefold() not in table_files]
+        if missing:
+            problems.append("No matching rendered table: " + ", ".join(missing))
             continue
+        pool = set().union(*(table_files[ref.casefold()] for ref in refs))
+        floats = {float(value) for value in pool}
         checked += 1
-        body = _scrub(sent)
-        for m in NUM_RE.finditer(body):
-            tok = m.group(1)
-            if tok in allowed or tok in pool:
-                continue
-            if any(abs(float(tok) - float(v)) < 10 ** -max(0, len(tok.split(".")[1]) if "." in tok else 0)
-                   for v in pool if _is_num(v)):
-                continue
-            problems.append(f"{tok} cited to {matched_label} but absent from it")
+        for m in NUM_RE.finditer(_scrub(sent)):
+            if not _matches(m[1], floats, pool):
+                problems.append(f"{m[1]} absent from cited {', '.join(sorted(refs))}")
     if problems:
         uniq = sorted(set(problems))
         return Result(
@@ -373,11 +374,3 @@ def numbers_cross_match(ctx: Ctx) -> Result:
         "numbers_cross_match",
         f"{checked} table-citing sentence(s) agree with the rendered tables",
     )
-
-
-def _is_num(v) -> bool:
-    try:
-        float(v)
-        return True
-    except (TypeError, ValueError):
-        return False

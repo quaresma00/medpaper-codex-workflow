@@ -69,20 +69,23 @@ class RuntimeTests(unittest.TestCase):
             package.included_files(self.root / "release.zip")
         self.assertEqual((outside / "private.txt").read_text(), "Synthetic fixture")
 
-    def make_release(self):
+    def make_release(self, installed="1.0.0"):
         old = self.put("workspace/tools/retired_helper.py", "old managed file")
-        self.put("workspace/pipeline/pipeline.toml", '[meta]\nname="medpaper"\nversion="1.0.0"\n')
+        self.put("workspace/pipeline/pipeline.toml", f'[meta]\nname="medpaper"\nversion="{installed}"\n')
         self.put("workspace/.agents/skills/medpaper-codex-pipeline/SKILL.md", '---\nname: medpaper-codex-pipeline\n---\n')
         self.put("workspace/tools/wf.py", "old entry")
         baseline = {"schema_version": 1, "files": {str(p.relative_to(self.root / "workspace")).replace("\\", "/"):
-                     hashlib.sha256(p.read_bytes()).hexdigest() for p in (old, self.root / "workspace/tools/wf.py")}}
+                     hashlib.sha256(p.read_bytes()).hexdigest() for p in (old, self.root / "workspace/tools/wf.py",
+                                                                         self.root / "workspace/pipeline/pipeline.toml")}}
         self.put("workspace/.medpaper-engine.json", json.dumps(baseline))
         archive = self.root / "release.zip"
         with zipfile.ZipFile(archive, "w") as zf:
-            zf.writestr("medpaper-codex/pipeline/pipeline.toml", '[meta]\nname="medpaper"\nversion="2.0.0"\n')
+            cfg = '[meta]\nname="medpaper"\nversion="2.0.0"\n'
+            zf.writestr("medpaper-codex/pipeline/pipeline.toml", cfg)
             zf.writestr("medpaper-codex/tools/wf.py", "new entry")
             zf.writestr("medpaper-codex/.medpaper-engine.json", json.dumps({"schema_version": 1, "files": {
-                "tools/wf.py": hashlib.sha256(b"new entry").hexdigest()}}))
+                "tools/wf.py": hashlib.sha256(b"new entry").hexdigest(),
+                "pipeline/pipeline.toml": hashlib.sha256(cfg.encode()).hexdigest()}}))
         return archive, old
 
     def test_refresh_retires_only_verified_owned_files_and_preserves_study_and_helpers(self):
@@ -105,9 +108,26 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual((self.root / "workspace/tools/wf.py").read_text(), "old entry")
         self.assertTrue(old.exists())
 
+    def test_inventory_gap_and_duplicate_release_paths_rejected(self):
+        archive, _ = self.make_release()
+        with zipfile.ZipFile(archive, "a") as zf:
+            zf.writestr("medpaper-codex/tools/extra.py", "unbound file")
+        with zipfile.ZipFile(archive) as zf, self.assertRaisesRegex(RuntimeError, "inventory"):
+            launcher.verified_members(zf)
+        with zipfile.ZipFile(archive, "a") as zf:
+            zf.writestr("medpaper-codex/tools/EXTRA.py", "case collision")
+        with zipfile.ZipFile(archive) as zf, self.assertRaisesRegex(RuntimeError, "duplicate"):
+            launcher.verified_members(zf)
+
+    def test_failed_install_restores_earlier_files(self):
+        old = self.put("skill/asset", "previous")
+        new = self.put("staged/asset", "replacement")
+        with self.assertRaises(OSError):
+            launcher.replace_group([(new, old), (self.root / "missing", self.root / "skill/script")])
+        self.assertEqual(old.read_text(), "previous")
+
     def test_older_global_release_never_downgrades_current_project(self):
-        archive, old = self.make_release()
-        self.put("workspace/pipeline/pipeline.toml", '[meta]\nname="medpaper"\nversion="3.0.0"\n')
+        archive, old = self.make_release(installed="3.0.0")
         with patch.object(launcher, "ARCHIVE", archive):
             self.assertFalse(launcher.refresh_existing(self.root / "workspace"))
         self.assertTrue(old.exists())

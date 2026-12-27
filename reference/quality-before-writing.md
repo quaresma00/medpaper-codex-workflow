@@ -8,7 +8,7 @@ references into section drafting. The current policy lives in AGENTS.md.
 At S01 write actual `design` and `research_context` in `01_protocol/idea.json`:
 `jurisdiction`, boolean `vulnerable_groups`, and `sources`. Each source names its `name`,
 `type` (prospective_collection, existing_records, public_database, biospecimens, etc.),
-`identifiability` (anonymous, coded, identifiable), `access` route, boolean `third_party`,
+`identifiability` (anonymous, deidentified, coded, identifiable), `access` route, boolean `third_party`,
 and `redistribution` (permitted, restricted, prohibited). Unknown is a question, not a guess.
 Include ALL sources: public discovery plus local clinical validation is not public-only.
 
@@ -31,10 +31,19 @@ valid source-to-aggregate check with the author; do not invent patient records t
 
 ## Governance and actual author decisions
 
-At S03 run `tools/study_policy.py --questions` and ask **the user** the two returned
-multiple-choice questions together per source, in Chinese. No choice is the default.
-Use the available question tool, or show numbered choices in chat. Do not infer an answer
-from the study type, deidentification, approval number or an answer for another cohort.
+At S03 use official documentation to establish identifiability, access rules and source
+protections. Read comparable recent articles for presentation. A public_database with
+anonymous or deidentified records needs no routine author questions. Do not use those
+labels for identifiable records or treat a public link as proof of deidentification.
+Unknown public status is a source check for the executor. Keep each clinical, prospective
+or otherwise identifiable component separate. No blanket inference across sources.
+
+Run `tools/study_policy.py --questions` and show only the returned missing choices to
+the user in Chinese. Use the question tool or numbered choices. No default answers.
+Run the command without flags to save governance.json even when the list is empty.
+Check unresolved evidence before advancing. At S20 compare same-journal articles and
+current clauses. At S21 only a required local decision can reopen the corresponding
+public-source question. Reuse genuine source-matched answers.
 
 - 伦理审查可选已获审批、正式认定豁免、此次使用无需另审、尚未获批或正在申请、尚不确定。
 - 参与研究的知情同意可选已取得、已获正式豁免、此次使用无需另取、需要但尚未取得、尚不确定。

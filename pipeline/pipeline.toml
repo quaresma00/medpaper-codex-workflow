@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.36.0"
+version = "1.37.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 
@@ -798,7 +798,7 @@ check = "journal_workspace_ready"
 [[stage.gate]]
 check = "json_keys"
 path = "00_input/author_info.json"
-keys = ["authors", "affiliations", "corresponding", "funding", "conflicts", "ethics_approval", "data_availability"]
+keys = ["authors", "affiliations", "corresponding", "funding", "conflicts", "data_availability"]
 [[stage.gate]]
 check = "manuscript_structure"
 path = "08_submission/integration/full_manuscript.md"

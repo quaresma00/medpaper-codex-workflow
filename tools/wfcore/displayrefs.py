@@ -16,7 +16,13 @@ def normalize(text,target):
         text=re.sub(r"(?<!\w)"+re.escape(key)+r"(?!\w)",ROLES[role],text,flags=re.I)
     return text
 
-def scrub(text): return LABEL.sub(" ",text)
+_TABLE_SERIES = re.compile(
+    r"\b(?:(supplementary|supplemental|suppl\.?)\s+)?tables\s*(S?\d{1,4})"
+    r"(?:\s*(?:[-–—−]|to)\s*(S?\d{1,4})|((?:\s*,\s*S?\d{1,4})*,?\s+(?:and|&)\s+S?\d{1,4}))"
+    r"\b(?!\.\d|\s*%)", re.I)
+
+
+def scrub(text): return LABEL.sub(" ", _TABLE_SERIES.sub(" ", text))
 
 
 _CALL = re.compile(
@@ -35,6 +41,23 @@ def callouts(text):
         number = match[3].upper()
         if match[1] and not number.startswith("S"):
             number = "S" + number
+        series = _TABLE_SERIES.match(text, match.start()) if kind == "Table" else None
+        if series:
+            prefix = "S" if number.startswith("S") else ""
+            if series[3]:
+                first, last = int(number.lstrip("S")), int(series[3].upper().lstrip("S"))
+                if last < first or (not prefix and series[3].upper().startswith("S")):
+                    # Preserve the actual two endpoints for numbering/order checks.
+                    yield kind, number, []
+                    yield kind, series[3].upper() if series[3].upper().startswith("S") else prefix + str(last), []
+                else:
+                    for i in range(first, last+1):
+                        yield kind, prefix + str(i), []
+            else:
+                yield kind, number, []
+                for item in re.findall(r"S?\d+",series[4].upper()):
+                    yield kind, item if item.startswith("S") else prefix + item, []
+            continue
         panels = [match[4].upper()] if match[4] and kind == "Figure" else []
         end = match.end()
         while panels and (tail := _PANEL_TAIL.match(text, end)):

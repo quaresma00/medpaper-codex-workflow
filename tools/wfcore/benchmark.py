@@ -102,12 +102,16 @@ def _display_present(actual, supplements, display):
     match = re.fullmatch(r"(?i)(?:figure|fig\.?|table)\s+(S?\d+)", str(display.get("id", "")))
     if not match: return False
     kind = r"(?:figure|fig\.?)" if str(display.get("kind", "")).endswith("figure") else "table"
-    if re.search(r"\b" + kind + r"\s*" + re.escape(match[1]) + r"\b", actual, re.I): return True
-    if not str(display.get("kind", "")).startswith("supp_") or not match[1].upper().startswith("S"):
-        return False
+    if not str(display.get("kind", "")).startswith("supp_"):
+        if match[1].upper().startswith("S"): return False
+        # A single paper can contain both Figure 1 and Supplementary Figure 1.
+        # Only accept an unqualified main-text mention for a main display.
+        pattern = r"\b(?:(supplementary|supplemental|suppl\.?)\s+)?" + kind + r"\s*" + match[1] + r"\b"
+        return any(not hit[1] for hit in re.finditer(pattern, actual, re.I))
+    if not match[1].upper().startswith("S"): return False
     number = re.escape(match[1][1:])
     # Publishers use both 'Supplementary Figure 1' and 'Figure S1'.
-    caption = r"\b(?:(?:supplementary|supplemental)\s+" + kind + r"s?\s+S?" + number + r"\b|" + kind + r"\s+S" + number + r"\b)"
+    caption = r"\b(?:(?:supplementary|supplemental|suppl\.?)\s+" + kind + r"s?\s+S?" + number + r"\b|" + kind + r"\s*S" + number + r"\b)"
     return any(re.search(caption, text, re.I) for text in [actual, *supplements])
 
 
@@ -155,7 +159,7 @@ def inventory_problems(row):
         return [f"{key}: read the actual figure/table inventory"]
     problems = []
     grouped = {"main_figure":"main_figures","main_table":"main_tables","supp_figure":"supp_figures","supp_table":"supp_tables"}
-    identifiers = [_norm(str(d.get("id",""))) for d in inventory]
+    identifiers = [re.sub(r"^fig\.?\s+", "figure ", _norm(str(d.get("id","")))) for d in inventory]
     if len(identifiers) != len(set(identifiers)):
         problems.append(f"{key}: duplicate comparator display identifiers")
     for kind, field in grouped.items():
@@ -187,10 +191,9 @@ def _native_tables(xml, display):
     number = re.search(r"S?\d+$", display["id"], re.I)
     if not number:
         return False
-    pattern = r"\btable\s*" + re.escape(number[0]) + r"\b"
     for wrap in xml.iter("table-wrap"):
         label = wrap.find("label")
-        if label is not None and re.search(pattern, "".join(label.itertext()), re.I):
+        if label is not None and _display_present("".join(label.itertext()), [], display):
             return wrap.find(".//table") is not None
     return False
 
@@ -398,6 +401,7 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
     if not substantive(doc.get("adequacy_rationale")): problems.append("Explain comparator fit and evidence/access limitations")
     if layer=="science":
         problems.extend(recent_comparator_problems(project,doc,entries,fresh=not require_lock))
+    seen_pmids = {}
     for row in rows:
         key = row.get("citekey"); entry = entries.get(key); record = records.get(key, {})
         if not entry and layer == "journal":
@@ -411,6 +415,10 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
             ok, defects, _ = validate_local_proof(project, required_keys={key})
             if not ok: problems.append(f"{key}: formal reference proof invalid: " + "; ".join(defects[:2]))
         if not entry: problems.append(f"{key}: absent from genuine PubMed source records"); continue
+        pmid = str(entry.get("pmid") or "").strip()
+        if pmid and pmid in seen_pmids:
+            problems.append(f"{key} and {seen_pmids[pmid]} identify the same PubMed article; count it only once")
+        if pmid: seen_pmids[pmid] = key
         if any("RETRACT" in flag or "CONCERN" in flag for flag in entry.get("flags", [])):
             problems.append(f"{key}: retracted/concern-flagged paper is not a credible comparator")
         rel, path = _safe_path(project, row.get("fulltext", ""))

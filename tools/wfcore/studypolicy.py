@@ -32,8 +32,44 @@ def _key(idea, row):
     return hashlib.sha256(json.dumps(basis,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
 
-def assess(project: Path, answers=None) -> dict:
+FIELDS = {"ethics": "ethics_approval", "consent": "informed_consent"}
+
+
+def public_source(row):
+    return (row.get("type") == "public_database"
+            and row.get("identifiability") in ("anonymous", "deidentified"))
+
+
+def institutional_fields(project):
+    """A required statement alone does not imply a missing local committee decision."""
+    from . import journalcontext as jc
+    from .declarations import items
+    from .submissionlayout import declaration_key
+    if jc.enabled(project):
+        seal = jc.current(project).get("seal", {})
+        if seal.get("configs", {}).get(jc.REQUIREMENTS) != jc.projection(project, jc.REQUIREMENTS):
+            raise ValueError("Seal the current journal requirements before asking for author decisions")
+    req = load(project, jc.REQUIREMENTS)
+    return {declaration_key(r["check"]["field"]) for r in items(req)
+            if r.get("status") == "required" and r.get("topic") == "statements"
+            and r["check"].get("fact_scope") == "author_institution"}
+
+
+def at_authors(project):
+    from .state import State
+    from .revision import permits
+    state = State(project)
+    return ((state.exists() and state.load().current == "S21_authors")
+            or permits(project, "S21_authors"))
+
+
+def assess(project: Path, answers=None, *, authors=None) -> dict:
     idea = load(project, CONTEXT); context = idea.get("research_context", {})
+    rows = context.get("sources", [])
+    if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+        raise ValueError("research_context.sources must list each actual data source")
+    author_stage = at_authors(project) if authors is None else authors
+    local_fields = institutional_fields(project) if author_stage and any(map(public_source, rows)) else set()
     questions, sources, availability, prompts = [], [], [], []
     old = load(project,REPORT) if (project/REPORT).is_file() else {}
     known = {r.get("key"):r.get("confirmed",{}) for r in old.get("sources",[]) if r.get("key")}
@@ -44,12 +80,22 @@ def assess(project: Path, answers=None) -> dict:
     if not context.get("jurisdiction"): questions.append("jurisdiction: identify the applicable location/institution policy, not a default US rule")
     if type(context.get("vulnerable_groups")) is not bool: questions.append("vulnerable_groups: establish whether vulnerable participants are involved")
     if not context.get("sources"): questions.append("sources: identify every source, including any local clinical validation cohort")
-    for row in context.get("sources", []):
+    for row in rows:
         name = row.get("name", "unnamed source"); problems = []
+        if not str(row.get("name") or "").strip():
+            problems.append("Name each actual data source")
+        public = public_source(row)
+        uncertain = (row.get("type") in (None, "", "unknown") or
+                     (row.get("type") == "public_database" and
+                      row.get("identifiability") not in ("anonymous", "deidentified", "coded", "identifiable")))
+        if uncertain:
+            problems.append(f"{name}: check official documentation for source type and identifiability first")
         for field in ("type", "identifiability", "access", "redistribution"):
             if not row.get(field): problems.append(f"{name}.{field}: establish from the actual source")
         if type(row.get("third_party")) is not bool: problems.append(f"{name}.third_party: establish source ownership")
         evidence = row.get("policy_evidence", [])
+        if not isinstance(evidence, list) or any(not isinstance(r, dict) for r in evidence):
+            raise ValueError(f"{name}: policy_evidence must be a list of source records")
         valid = []
         for record in evidence:
             try:
@@ -77,6 +123,8 @@ def assess(project: Path, answers=None) -> dict:
                 if not isinstance(choice,str) or choice not in options:
                     raise ValueError(f"{name}: choose an actual {field} option")
                 confirmed[field]=choice
+            if uncertain or (public and (FIELDS[field] not in local_fields or not valid)):
+                continue
             if confirmed.get(field) not in STATEMENTS[field]:
                 question = "伦理审查的实际情况是？" if field=="ethics" else "研究参与知情同意的实际情况是？"
                 prompts.append({"source":name,"key":key,"field":field,"title":f"{name} · {question}",
@@ -106,24 +154,34 @@ def assess(project: Path, answers=None) -> dict:
 def save(project: Path, answers=None):
     result=assess(project,answers)
     if not (project/REPORT).is_file() or load(project,REPORT)!=result:
+        from .revision import guard_outputs
+        guard_outputs(project, [project/REPORT])
         atomic_json(project/REPORT,result)
     return result
 
 
-def declarations(project: Path) -> dict:
-    result=assess(project)
+def declarations(project: Path, *, authors=None) -> dict:
+    result=assess(project, authors=authors)
     if result["unresolved"]: raise ValueError("; ".join(result["unresolved"]))
-    def statement(field):
-        texts=[STATEMENTS[field][r["confirmed"][field]] for r in result["sources"]]
-        if len(set(texts))==1: return texts[0]
-        return " ".join(f"{r['name']}: {text}" for r,text in zip(result["sources"],texts))
-    return {"ethics_approval":statement("ethics"),"informed_consent":statement("consent"),
-            "data_availability":result["data_availability"]}
+    rows = load(project, CONTEXT)["research_context"]["sources"]
+    author_stage = at_authors(project) if authors is None else authors
+    local_fields = institutional_fields(project) if author_stage and any(map(public_source, rows)) else set()
+    derived = {"data_availability": result["data_availability"]}
+    for field, key in FIELDS.items():
+        parts = [(r["name"], STATEMENTS[field][r["confirmed"][field]])
+                 for row, r in zip(rows, result["sources"], strict=True)
+                 if not public_source(row) or key in local_fields]
+        if not parts:
+            continue
+        # A local cohort's decision must not appear to cover a second source.
+        derived[key] = (parts[0][1] if len(rows) == 1 else
+                        " ".join(f"{name}: {text}" for name, text in parts))
+    return derived
 
 
-def author_declarations(project, facts):
+def author_declarations(project, facts, *, authors=None):
     """Preserve author details and reject recognizable stale decisions before S21."""
-    derived = declarations(project)
+    derived = declarations(project, authors=authors)
     merged = dict(facts)
     for key, statement in derived.items():
         choice = {"ethics_approval":"ethics", "informed_consent":"consent"}.get(key)

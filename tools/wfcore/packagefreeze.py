@@ -62,18 +62,34 @@ def expected_files(project: Path, *, require_exists: bool = True) -> dict[str, P
         manifest = json.loads((project / MANIFEST_REL).read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise ValueError(f"{MANIFEST_REL} is invalid JSON: {exc}") from exc
-    for item in manifest.get("items", []):
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("items"), list):
+        raise ValueError("upload manifest needs an items list")
+    if manifest.get("journal_context_id") is not None:
+        from . import journalcontext as jc
+        if not jc.enabled(project) or jc.current(project)["context_id"] != manifest["journal_context_id"]:
+            raise ValueError("Managed uploads belong to a different journal context")
+    seen = set()
+    for item in manifest["items"]:
+        if not isinstance(item, dict) or not isinstance(item.get("upload", True), bool):
+            raise ValueError("each manifest item needs an object and a boolean upload flag when provided")
         if item.get("upload", True) is False:
             continue
         normalized, path = _safe_path(project, str(item.get("file", "")))
         if not normalized.startswith("08_submission/bundle/"):
             raise ValueError(f"upload must be inside bundle: {normalized}")
-        if path.name in {"manifest.json", "SUBMISSION_CHECKLIST.md"}:
+        if normalized != item.get("file"):
+            raise ValueError(f"use the exact forward-slash upload path for all checks: {normalized}")
+        if path != project / normalized:
+            raise ValueError(f"redirected upload path: {normalized}")
+        if path.name.startswith("~$"):
+            raise ValueError("Office lock files are not upload documents; correct the exact manifest")
+        if path.name.casefold() in {"manifest.json", "submission_checklist.md"}:
             continue  # legacy handoff metadata is never uploaded
-        if normalized == "08_submission/bundle/upload_manifest.json":
+        if normalized.casefold() == "08_submission/bundle/upload_manifest.json":
             raise ValueError("upload_manifest.json is reserved release metadata, not an upload filename")
-        if normalized in files:
+        if normalized.casefold() in seen:
             raise ValueError(f"duplicate upload: {normalized}")
+        seen.add(normalized.casefold())
         if require_exists and not path.is_file():
             raise ValueError(f"manifest item missing: {normalized}")
         files[normalized] = path
@@ -99,6 +115,19 @@ def sync_evidence(project: Path) -> dict:
     context = [row for row in records if row["path"] in {
         "08_submission/target_journal.json", "08_submission/guidelines_extract.md",
         "08_submission/submission_requirements.json", "08_submission/docx_style.json", CONTEXT}]
+    # A portal-only change (e.g. funding or an upload role) matters to the editor
+    # even when the released documents are identical. Do not copy private fields
+    # into the evidence manifest or treat renewed input hashes as changed wording.
+    from .submission import PORTAL
+    if (project / PORTAL).is_file():
+        fields = json.loads((project / PORTAL).read_text(encoding="utf-8"))
+        if not isinstance(fields, dict):
+            raise ValueError(f"{PORTAL} must contain a portal field object")
+        fields.pop("source_hashes", None)
+        if isinstance(fields.get("word_counts"), dict):
+            fields["word_counts"].pop("basis", None)
+        context.append({"path": PORTAL, "field_sha256": hashlib.sha256(
+            json.dumps(fields, sort_keys=True).encode()).hexdigest().upper()})
     payload = {"schema_version": 1, "files": records,
                "guideline_cache": "08_submission/cache/",
                "audit_context_id": hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest().upper()}

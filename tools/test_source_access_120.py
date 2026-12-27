@@ -87,6 +87,20 @@ class SourceAccessTests(unittest.TestCase):
         self.assertFalse(refproof.validate_local_proof(self.project)[0])
         self.assertFalse(citekeys_resolve(self.ctx(paths=["07_manuscript/proof.md"])).ok)
 
+    def test_true_citekey_cannot_authorize_substituted_bib_content(self):
+        self.register()
+        self.assertTrue(self.proof()["verified"])
+        bib = self.project / "06_refs/refs.bib"
+        bib.write_text(bib.read_text(encoding="utf-8").replace("10.1000/fixture", "10.1000/other"), encoding="utf-8")
+        result = citekeys_resolve(self.ctx(paths=["07_manuscript/proof.md"]))
+        self.assertFalse(result.ok)
+        self.assertIn("refs.bib differs", result.detail)
+
+    def test_email_and_bare_citation_punctuation_do_not_inflate_counts(self):
+        from wfcore.checks.refs import citekeys
+        text = "Contact a.person@example.org, [a@example.net](mailto:a@example.net). See @smith2025. [@lee:24; @wu-25]"
+        self.assertCountEqual(citekeys(text), ["smith2025", "lee:24", "wu-25"])
+
     def test_fabricated_abstract_cannot_replace_missing_source_text(self):
         self.entry["abstract"]="Invented evidence, synthetic test only."
         self.assertTrue(refproof.compare_entry_to_source(self.entry,self.source))

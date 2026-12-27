@@ -22,9 +22,8 @@ def main():
             from wfcore.revision import permits
             if args.apply and state.current!="S21_authors" and not permits(project,"S21_authors"):
                 raise ValueError("Declaration merge belongs to S21")
-            if args.answers_file and state.current not in {"S03_protocol","S21_authors"} and not permits(project,"S03_protocol"):
+            if args.answers_file and state.current not in {"S03_protocol","S21_authors"} and not (permits(project,"S03_protocol") or permits(project,"S21_authors")):
                 raise ValueError("Record actual answers at S03 or S21 or the scoped protocol correction")
-        guard_outputs(project,[project/studypolicy.REPORT])
         answers=json.loads(args.answers_file.read_text(encoding="utf-8-sig")) if args.answers_file else None
         result=studypolicy.save(project,answers)
         if args.apply:
@@ -38,5 +37,5 @@ def main():
                 atomic_json(path,merged)
         print(json.dumps({"assessment":studypolicy.REPORT,"specific_unresolved":result["unresolved"],"questions":result["questions"]},ensure_ascii=False))
         return 2 if result["unresolved"] else 0
-    except (OSError,ValueError,KeyError) as exc: print(str(exc)); return 2
+    except (OSError,ValueError,KeyError,TypeError) as exc: print(str(exc)); return 2
 if __name__=="__main__": raise SystemExit(main())

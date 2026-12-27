@@ -52,6 +52,7 @@ def default_workspace() -> Path:
 
 def safe_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
     members: list[tuple[zipfile.ZipInfo, PurePosixPath]] = []
+    seen = set()
     for info in zf.infolist():
         name = PurePosixPath(info.filename)
         if name.is_absolute() or ".." in name.parts or any(":" in part or "\\" in part for part in name.parts):
@@ -63,8 +64,64 @@ def safe_members(zf: zipfile.ZipFile) -> list[tuple[zipfile.ZipInfo, PurePosixPa
             raise RuntimeError(f"symbolic links are not allowed: {info.filename}")
         relative = PurePosixPath(*name.parts[1:])
         if relative.parts:
+            key = relative.as_posix().casefold()
+            if key in seen:
+                raise RuntimeError(f"duplicate release path: {relative}")
+            seen.add(key)
             members.append((info, relative))
     return members
+
+
+def verified_members(zf):
+    members = safe_members(zf)
+    bad = zf.testzip()
+    if bad:
+        raise RuntimeError(f"corrupt release member: {bad}")
+    manifest = json.loads(zf.read(f"{ARCHIVE_ROOT}/.medpaper-engine.json"))
+    files = manifest.get("files") if isinstance(manifest, dict) else None
+    if not isinstance(files, dict) or not files or manifest.get("schema_version") != 1:
+        raise RuntimeError("missing or invalid engine inventory")
+    managed = {p.as_posix() for info, p in members if not info.is_dir() and
+               (p.parts[0] in {"tools", "pipeline", "reference", ".agents"} or
+                p.as_posix() in {"AGENTS.md", "bootstrap.py", "requirements.txt"})}
+    if managed != set(files):
+        raise RuntimeError("release inventory does not match its managed files")
+    for name, digest in files.items():
+        if hashlib.sha256(zf.read(f"{ARCHIVE_ROOT}/{name}")).hexdigest() != digest:
+            raise RuntimeError("release file does not match baseline: " + name)
+    return members
+
+
+def replace_group(updates, retired=()):
+    """Roll back earlier writes on a locked file or another failed replacement."""
+    previous = []
+    try:
+        for source, destination in updates:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            old = destination.read_bytes() if destination.is_file() else None
+            if old is not None and old == source.read_bytes():
+                continue
+            source.replace(destination)
+            previous.append((destination, old))
+        for target in retired:
+            old = target.read_bytes()
+            target.unlink()
+            previous.append((target, old))
+    except OSError:
+        for destination, old in reversed(previous):
+            if old is None:
+                destination.unlink(missing_ok=True)
+            else:
+                destination.write_bytes(old)
+        raise
+
+
+def verify_skill_version():
+    with zipfile.ZipFile(ARCHIVE) as zf:
+        version = tomllib.loads(zf.read(f"{ARCHIVE_ROOT}/pipeline/pipeline.toml").decode("utf-8"))["meta"]["version"]
+        if (Path(__file__).read_bytes() != zf.read(f"{ARCHIVE_ROOT}/tools/medpaper_launcher.py")
+                or f'  version: "{version}"' not in (SKILL_DIR/"SKILL.md").read_text(encoding="utf-8").splitlines()):
+            raise RuntimeError("Skill, launcher and engine do not match. Reinstall together with tools/install_codex_skill.py")
 
 
 def extract_new(workspace: Path) -> None:
@@ -77,10 +134,7 @@ def extract_new(workspace: Path) -> None:
     temp_root = Path(tempfile.mkdtemp(prefix=".medpaper-install-", dir=workspace.parent))
     try:
         with zipfile.ZipFile(ARCHIVE) as zf:
-            members = safe_members(zf)
-            corrupt = zf.testzip()
-            if corrupt:
-                raise RuntimeError(f"bundled archive failed integrity check at {corrupt}")
+            members = verified_members(zf)
             for info, relative in members:
                 destination = temp_root.joinpath(*relative.parts)
                 if info.is_dir():
@@ -130,10 +184,7 @@ def refresh_existing(workspace: Path) -> bool:
     temp_root = Path(tempfile.mkdtemp(prefix=".medpaper-refresh-", dir=workspace.parent))
     try:
         with zipfile.ZipFile(ARCHIVE) as zf:
-            members = safe_members(zf)
-            corrupt = zf.testzip()
-            if corrupt:
-                raise RuntimeError(f"bundled archive failed integrity check at {corrupt}")
+            members = verified_members(zf)
             for info, relative in members:
                 if relative.parts[0] == "project":
                     continue
@@ -158,6 +209,11 @@ def refresh_existing(workspace: Path) -> bool:
                 raise RuntimeError(f"unsafe engine refresh target: {destination}") from exc
             if destination.is_dir():
                 raise RuntimeError(f"engine file conflicts with an existing directory: {destination}")
+            rel = source.relative_to(temp_root).as_posix()
+            if (previous_files and rel.startswith(("tools/", "reference/", "pipeline/", ".agents/"))
+                    and rel not in previous_files and destination.is_file()
+                    and destination.read_bytes() != source.read_bytes()):
+                raise RuntimeError(f"New engine path collides with a workspace file: {rel}")
             updates.append((source, destination))
         # Retire only files owned by the previous verified release. This removes old
         # execution/test entrypoints after a rename without deleting user helpers.
@@ -173,11 +229,8 @@ def refresh_existing(workspace: Path) -> bool:
             if not target.is_relative_to(workspace_resolved) or not target.is_file() or hashlib.sha256(target.read_bytes()).hexdigest() != expected:
                 raise RuntimeError("Obsolete managed file changed during refresh; preserve and review: " + relative)
             retired.append(target)
-        for source, destination in updates:
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            source.replace(destination)
-        for target in retired:
-            target.unlink()
+        updates.sort(key=lambda pair: pair[1] == baseline)
+        replace_group(updates, retired)
         print(f"updated bundled medpaper engine {installed} -> {bundled}; project data preserved")
         return True
     finally:
@@ -215,6 +268,7 @@ def main() -> int:
 
     workspace = (args.workspace.expanduser() if args.workspace else default_workspace()).resolve()
     try:
+        verify_skill_version()
         refreshed = False
         if not is_pipeline(workspace):
             extract_new(workspace)
@@ -223,7 +277,7 @@ def main() -> int:
             refreshed = refresh_existing(workspace)
             print(f"resuming existing medpaper workspace at {workspace}")
         return run_pipeline(workspace, args.no_bootstrap, refreshed)
-    except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+    except (OSError, RuntimeError, ValueError, KeyError, zipfile.BadZipFile) as exc:
         print(f"medpaper launcher error: {exc}", file=sys.stderr)
         return 2
 

@@ -25,9 +25,16 @@ later stage argues against the same target instead of a remembered paraphrase.
   "covariates_proposed": [],
   "claimed_novelty": "one sentence: what is not yet known that this would establish",
   "data_source_candidates": [{"name": "", "access": "public | licensed | institutional | to-be-collected", "why": ""}],
+  "research_context": {"jurisdiction": null, "vulnerable_groups": null,
+      "sources": [{"name": "", "type": "", "identifiability": null, "access": null,
+                   "third_party": null, "redistribution": null, "policy_evidence": []}]},
   "open_questions": ["every ambiguity you had to leave unresolved"]
 }
 ```
+   Distinguish candidate sources from the actual sources in research_context. Use
+   public_database for a public database and keep any clinical validation source separate.
+   Resolve public facts from official documentation by S03 before asking for private facts.
+   See reference/quality-before-writing.md for source types and identifiability.
 4. Create `project/03_analysis/notes.md` with these four headings and a first pass at each.
    This file carries the argument outline for later Introduction and Discussion. Verify
    scientific facts against the protocol/results and actual read literature; notes do not

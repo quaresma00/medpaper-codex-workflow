@@ -70,6 +70,71 @@ class ReferenceViewTests(unittest.TestCase):
     def observed(self, path):
         return path.read_bytes(), path.stat().st_mtime_ns
 
+    def run_builder(self, *args):
+        with patch.object(eu, "project_root", return_value=self.project), \
+                patch("sys.argv", ["build_library.py", *args]), contextlib.redirect_stdout(io.StringIO()):
+            return build_library.main()
+
+    def test_verify_then_export_preserves_receipt_and_unchanged_outputs(self):
+        originals = {name: self.observed(self.refs / name) for name in ("library.json", "verified.json")}
+        self.assertEqual(self.run_builder("--export"), 0)
+        for name, before in originals.items():
+            self.assertEqual(self.observed(self.refs / name), before)
+        self.assertTrue(refproof.validate_local_proof(self.project)[0])
+        files = {name: self.observed(self.refs / name) for name in ("refs.bib", "refs.ris")}
+        self.assertEqual(self.run_builder("--export"), 0)
+        for name, before in files.items():
+            self.assertEqual(self.observed(self.refs / name), before)
+
+    def test_unreadable_library_is_not_replaced_with_empty_exports(self):
+        self.run_builder("--export")
+        (self.refs / "library.json").write_text('{"entries": [', encoding="utf-8")
+        before = {p: self.observed(p) for p in self.refs.iterdir() if p.is_file()}
+        with self.assertRaises(ValueError):
+            self.run_builder("--export")
+        self.assertEqual(before, {p: self.observed(p) for p in before})
+
+    def test_frozen_library_guards_drop_export_and_quarantine_but_allows_renewal(self):
+        self.run_builder("--export")
+        freeze = self.project / "07_manuscript/scientific_master_freeze.json"
+        freeze.parent.mkdir()
+        freeze.write_text("{}", encoding="utf-8")
+        self.renew_proof()
+        self.assertEqual(self.run_builder("--export"), 0)
+        (self.refs / "refs.bib").write_text("Author modification", encoding="utf-8")
+        before = {p: self.observed(p) for p in self.refs.iterdir() if p.is_file()}
+        with self.assertRaisesRegex(ValueError, "Scientific master is frozen"):
+            self.run_builder("--drop", "article101")
+        with self.assertRaisesRegex(ValueError, "Scientific master is frozen"):
+            self.run_builder("--export")
+        with patch.object(eu, "project_root", return_value=self.project), \
+                patch("sys.argv", ["verify.py", "--quarantine"]), patch.object(eu, "efetch") as fetch:
+            with self.assertRaisesRegex(ValueError, "Scientific master is frozen"):
+                verify.main()
+            fetch.assert_not_called()
+        self.assertEqual(before, {p: self.observed(p) for p in before})
+
+    def test_changed_library_invalidates_old_proof_and_duplicate_does_not(self):
+        with patch.object(eu, "efetch", return_value=eu.parse_pubmed_xml(self.raw())):
+            self.assertEqual(self.run_builder("--add-ids", "101,202"), 0)
+        self.assertTrue(refproof.validate_local_proof(self.project)[0])
+        self.assertEqual(self.run_builder("--drop", "article101"), 0)
+        self.assertFalse((self.refs / "verified.json").exists())
+        self.assertNotIn("article101", (self.refs / "refs.bib").read_text(encoding="utf-8"))
+
+    def test_inflight_author_edit_prevents_new_proof_from_binding_the_wrong_library(self):
+        old = self.observed(self.refs / "verified.json")
+        def edited(*args, **kwargs):
+            self.library["entries"][0]["title"] = "Changed during a request"
+            self.save_library()
+            return self.raw().encode()
+        with patch.object(eu, "project_root", return_value=self.project), patch.object(eu, "http_get", side_effect=edited), \
+                patch("sys.argv", ["verify.py"]), contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaisesRegex(ValueError, "outputs changed"):
+                verify.main()
+        self.assertEqual(old, self.observed(self.refs / "verified.json"))
+        self.assertFalse(refproof.validate_local_proof(self.project)[0])
+
     def test_exact_selected_source_fields_and_mandatory_identity_are_exported(self):
         originals = {name: self.observed(self.refs / name) for name in ("library.json", "verified.json")}
         result = self.export()

@@ -373,6 +373,10 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
         controls.add("08_submission/integration/journal_workspace.json")
     if "S20_journal" in stages:
         controls.add("08_submission/journal_context.json")
+    if "S21_authors" in stages and "00_input/author_info.json" in sources:
+        # A new journal can require one previously unanswered author decision.
+        # Allow its source-bound receipt only for a scoped shared-author edit.
+        controls.add("01_protocol/governance.json")
     if "S05_analysis" in stages:
         controls.update({"03_analysis/analysis_log.md", "03_analysis/notes.md", "03_analysis/method_scan.md"})
     if "S16_discussion" in stages:

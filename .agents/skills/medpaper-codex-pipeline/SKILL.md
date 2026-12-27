@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.36.0"
+  version: "1.37.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -18,9 +18,12 @@ For drafting read reference/medical-writing.md and actual study sources; do not 
 execution manuals into each writing turn. For a specific operation use AGENTS.md's topic router.
 For revisions use reference/rework-routing.md and a persisted batch; keep the review checkpoint,
 execute affected owner rules in place, and validate true dependants. No full stage replay.
-At S03 show the actual ethics and informed-consent options to the user separately per
-source. Reuse answers while applicable. Resolve anonymity from the selected journal's
-current instructions at every new submission or transfer.
+At S03, check source documentation first. Never routinely ask ethics or consent questions
+for public anonymous/deidentified secondary data, even in mixed studies. Use only unresolved
+source-specific choices from study_policy.py --questions. At S20 check the current journal
+and comparable papers. At S21 ask only an explicitly required missing institutional fact
+for those public sources. Reuse actual answers and never infer approval or waiver.
+Resolve anonymity from the selected journal's current instructions at every transfer.
 For S20-S25/transfer use reference/journal-adaptation.md and the exact current context.
 Read all declaration policies, run journal.py declarations, and reconcile each applicable
 clause with author facts and its actual final location. Keep portal and author tasks separate.

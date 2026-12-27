@@ -47,7 +47,7 @@ def blank_spans(text, spans):
 def prose_sentences(text):
     """Split adjacent assertions without separating decimals or common citation abbreviations."""
     # Match boundaries on a same-length masked copy, then return the original wording.
-    protected = re.sub(r"\b(?:e\.g\.|i\.e\.|et\s+al\.|vs\.|Dr\.|Prof\.|Fig\.|Figs\.|No\.)",
+    protected = re.sub(r"\b(?:e\.g\.|i\.e\.|et\s+al\.|vs\.|Dr\.|Prof\.|Fig\.|Figs\.|Suppl\.|No\.)",
                        lambda match: match[0].replace(".", "\u2060"), text, flags=re.I)
     boundaries = list(re.finditer(r"[.!?](?:[\"'”’)]*)\s+|\n\s*\n", protected))
     start = 0

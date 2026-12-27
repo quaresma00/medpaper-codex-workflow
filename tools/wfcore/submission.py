@@ -101,6 +101,26 @@ def scope_totals(rule, counts, all_visible, rules):
     return main, broad
 
 
+def administrative_facts(project: Path, requirements, facts):
+    from .declarations import items, _fact
+    from .studypolicy import CONTEXT, public_source, FIELDS
+    from .submissionlayout import declaration_key
+    keys = ["authors", "affiliations", "corresponding", "funding", "conflicts", "data_availability"]
+    rows = (load(project, CONTEXT).get("research_context", {}).get("sources", [])
+            if (project / CONTEXT).is_file() else [])
+    if not rows or not all(map(public_source, rows)):
+        keys.append("ethics_approval")
+    if any(facts.get(k) in (None, "", [], {}) for k in keys):
+        raise ValueError("administrative facts are incomplete; collect them together at S21")
+    result = {k: facts[k] for k in keys}
+    for rule in items(requirements):
+        check = rule["check"]
+        key = declaration_key(check["field"])
+        if rule.get("status") == "required" and key in FIELDS.values():
+            result[key] = _fact(facts, check)
+    return result
+
+
 def build_portal(project: Path) -> dict:
     from .journalcontext import guard
     guard(project)
@@ -139,10 +159,7 @@ def build_portal(project: Path) -> dict:
     if errors:
         raise ValueError("final DOCX: "+"; ".join(errors))
     facts = load(project, AUTHOR_FACTS)
-    required_admin = ("authors", "affiliations", "corresponding", "funding", "conflicts",
-                      "ethics_approval", "data_availability")
-    if any(key not in facts or facts[key] in (None, "", [], {}) for key in required_admin):
-        raise ValueError("administrative facts are incomplete; collect them together at S21")
+    admin = administrative_facts(project, requirements, facts)
     inputs = {rel: _sha256(manuscript), REQUIREMENTS: _sha256(project / REQUIREMENTS),
               AUTHOR_FACTS: _sha256(project / AUTHOR_FACTS), MANIFEST: _sha256(project / MANIFEST)}
     count_basis = {
@@ -160,7 +177,7 @@ def build_portal(project: Path) -> dict:
                         "main": main_words, "abstract": abstract_words, "all_visible": word_count(full_text),
                         "sections": counts, "included_sections": include, "rule_source": rule["source"],
                         "basis": count_basis},
-        "administrative_facts": {key: facts[key] for key in required_admin},
+        "administrative_facts": admin,
         "uploads": [{"role": item["role"], "file": item["file"]} for item in manifest["items"]
                     if item.get("upload", True)],
     }

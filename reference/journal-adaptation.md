@@ -185,6 +185,17 @@ Example of one `guide_rules` entry. Use only fields, labels and order actually r
   factual scope in plain language. Ethics approval, informed consent and publication consent
   are separate decisions. Verify any committee, identifiers, author roles, grant and sponsor
   details, data access route, licensing and restrictions that apply. Do not invent negatives.
+- For public secondary analyses compare official source documentation and current
+  same-journal examples. Examples inform wording only. Use `check.fact_scope` for ethics
+  and participation consent. Use `source_collection` for the original collection or
+  `secondary_use` for this use. Only an explicit need for a local institutional decision
+  warrants `author_institution` plus a rule-level `evidence_note` explaining the quoted
+  requirement. Reassess on transfer. An ordinary required declaration remains mandatory
+  even when no user question is needed. Write supported wording in author_info.json.
+  Never attribute the original investigators' approval or consent to the current authors.
+  When a transfer needs a new shared fact, add a `title-page-or-statements` item for
+  `00_input/author_info.json` in the current batch. This includes the corresponding
+  source decision record. Leave study design and analysis untouched.
 - Give the actual `label` for the title page, end matter and standalone statements. Use
   `order` only for explicit order within one location. A location without a dedicated label
   such as Methods needs the confirmed sentence in context. If different wording in a source

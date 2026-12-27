@@ -99,14 +99,18 @@ def _page(meta, pagination, position, length, previous, cursors):
 
     next_token = field("next", ("next_cursor", "nextCursor", "next_page_token", "nextPageToken", "next"))
     more = field("has_more", ("has_more", "hasMore"))
-    if not paged:
-        if next_token not in (..., None, "", False) or more is True:
-            raise ValueError("Source exposes more pages despite pagination.applicable=false")
-        return None
     number = field("page", ("page", "page_number"))
     total = field("total_pages", ("total_pages", "pages"))
+    base = pagination.get("page_base", 1)
+    if not paged:
+        # An API response can expose only page/total, with no cursor at all.
+        # Accept a single-page static export, including zero-based page numbering.
+        if ((next_token is not ... and next_token is not None and next_token != "" and next_token is not False)
+                or more is True or (str(total).isdecimal() and int(total) > 1)
+                or (str(number).isdecimal() and int(number) > (0 if base == 0 else 1))):
+            raise ValueError("Source exposes more pages despite pagination.applicable=false")
+        return None
     if number is not ...:
-        base = pagination.get("page_base", 1)
         if type(base) is not int or base not in (0, 1) or _integer(number) != position + base:
             raise ValueError("Missing, repeated or out-of-order raw page number")
     if total is not ... and _integer(total) != length:
@@ -143,6 +147,7 @@ def received_count(project, source, specs, counts, raw_paths, payloads):
     if paged and len(specs) != pagination.get("pages_received"):
         raise ValueError("Keep one received payload per actual page")
     keys = source.get("record_key")
+    expected = source.get("source_total_evidence")
     total, previous = 0, None
     seen, blocks, cursors, receipts = set(), set(), set(), set()
     for index, spec in enumerate(specs):
@@ -152,18 +157,20 @@ def received_count(project, source, specs, counts, raw_paths, payloads):
         kind = spec.get("kind")
         if kind not in {"delimited_rows", "jsonl_rows", "json_array_length", "json_pointer_length", "table_rows"}:
             raise ValueError("A count receipt alone does not prove acquisition of actual records")
-        json_rows = kind in {"json_array_length", "json_pointer_length"}
-        pointer = spec.get("pointer", "") if kind == "json_pointer_length" else ""
+        if ((paged or source.get("type") == "api") and isinstance(expected, dict)
+                and expected.get("kind") not in {"json_pointer_integer", "text_integer"}
+                and counts.hashes.get(expected.get("path")) == counts.hashes[path]):
+            raise ValueError("API or paged data need a source-reported total independent of downloaded row counts")
+        json_table = kind == "table_rows" and input_path(project, path).suffix.lower() == ".json"
+        json_rows = json_table or kind in {"json_array_length", "json_pointer_length"}
+        pointer = spec.get("pointer", "") if json_table or kind == "json_pointer_length" else ""
         payload = (counts.hashes[path], pointer, spec.get("sheet") if kind == "table_rows" else None)
         if payload in payloads:
             raise ValueError("Duplicate received payload or identical copied page")
         payloads.add(payload)
-        if not paged and not json_rows and keys is None:
-            total += counts.count(spec, raw_paths)
-            continue
         data = None
         if json_rows:
-            data = json.loads(input_path(project, path).read_text(encoding="utf-8-sig"))
+            data = json.loads(input_path(project, path).read_text(encoding=spec.get("encoding","utf-8-sig")))
             rows = _json_pointer(data, pointer)
             if not isinstance(rows, (list, dict)):
                 raise ValueError("JSON pointer must identify the actual returned records")
@@ -177,11 +184,15 @@ def received_count(project, source, specs, counts, raw_paths, payloads):
                 raise ValueError("Each page needs a distinct inventoried receipt")
             receipts.add(counts.hashes[ref])
             receipt = json.loads(input_path(project, ref).read_text(encoding="utf-8-sig"))
-            if not isinstance(receipt, dict) or receipt.get("payload_sha256", "").lower() != counts.hashes[path]:
+            if not isinstance(receipt, dict) or str(receipt.get("payload_sha256", "")).lower() != counts.hashes[path]:
                 raise ValueError("Page receipt must bind its actual response payload SHA-256")
             # Native response fields take precedence over transport metadata.
             data = {**receipt, **(data if isinstance(data, dict) else {})}
         previous = _page(data, pagination, index, len(specs), previous, cursors)
+        # Even a header-only transport receipt can reveal an unfinished export.
+        if not paged and not json_rows and keys is None:
+            total += counts.count(spec, raw_paths)
+            continue
         block = hashlib.sha256()
         n = 0
         for row in rows:

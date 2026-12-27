@@ -2,7 +2,7 @@
 """Independently verify every library entry against the source of record.
 
 Freshly re-fetches each PMID (and optionally cross-checks the DOI against Crossref),
-then compares PMID / DOI / title / journal / year / first author.  The output binds
+then compares identifiers, publication fields, ordered authors and abstract. The output binds
 the exact library to hashed raw PubMed XML.  Gates reparse that XML and never trust
 the authored ``verified`` boolean by itself.  Failures are quarantined, never patched.
 
@@ -26,7 +26,6 @@ from pubmed import eutils as eu  # noqa: E402
 from wfcore import refproof  # noqa: E402
 
 TITLE_THRESHOLD = 0.92
-JOURNAL_THRESHOLD = 0.85
 
 
 def norm(s: str) -> str:
@@ -62,12 +61,7 @@ def verify_entry(entry: dict, live: dict | None, strict: bool, project: Path | N
     checks.append({"field": "authors", "ok": refproof.canonical_authors(entry) == refproof.canonical_authors(live),
                    "expected": refproof.canonical_authors(live)})
 
-    t = ratio(entry.get("title", ""), live.get("title", ""))
-    checks.append({"field": "title", "score": round(t, 3), "ok": t >= TITLE_THRESHOLD,
-                   "expected": live.get("title", "")})
-    j = ratio(entry.get("journal", ""), live.get("journal", ""))
-    checks.append({"field": "journal", "score": round(j, 3), "ok": j >= JOURNAL_THRESHOLD,
-                   "expected": live.get("journal", "")})
+    checks.extend(refproof.publication_checks(entry, live))
     y_ok = str(entry.get("year", "")) == str(live.get("year", ""))
     checks.append({"field": "year", "ok": y_ok, "expected": live.get("year", "")})
 
@@ -127,7 +121,14 @@ def main() -> int:
     lib_path = eu.refs_dir() / "library.json"
     if not lib_path.exists():
         eu.die("06_refs/library.json does not exist. Run build_library.py first.")
-    lib = json.loads(lib_path.read_text(encoding="utf-8"))
+    verified_path = eu.refs_dir() / "verified.json"
+    from pubmed.build_library import _commit_reference_outputs, guard_library_outputs
+    watched = [lib_path, verified_path]
+    if args.quarantine and not args.check:
+        watched.extend(eu.refs_dir() / name for name in ("refs.bib", "refs.ris", "quarantine.json"))
+        guard_library_outputs(watched)
+    previous = {p: p.read_bytes() if p.is_file() else None for p in watched}
+    lib = json.loads(previous[lib_path])
     entries = lib.get("entries", [])
     if not entries:
         eu.die("library.json has no entries")
@@ -141,11 +142,15 @@ def main() -> int:
         return 0
 
     pmids = [e["pmid"] for e in entries if e.get("pmid")]
-    if len(pmids) != len(entries):
-        eu.die("every library entry must have a PMID before verification")
+    keys = [e.get("citekey") for e in entries]
+    if (len(pmids) != len(entries) or len(set(map(str, pmids))) != len(entries)
+            or not all(keys) or len(set(keys)) != len(entries)):
+        eu.die("every article needs one unique PMID and citekey before verification")
     print(f"freshly re-fetching {len(pmids)} record(s) from PubMed...")
     live_recs = eu.efetch(pmids, fresh=True, purpose="verify")
     live_by_pmid = {r["pmid"]: r for r in live_recs}
+    if len(live_by_pmid) != len(live_recs) or set(live_by_pmid) - set(pmids):
+        eu.die("unexpected or duplicate PMID in the verification response; check PubMed before retrying")
 
     records: dict[str, dict] = {}
     failures: list[tuple[str, str]] = []
@@ -170,9 +175,9 @@ def main() -> int:
         "n_verified": sum(1 for r in records.values() if r["verified"]),
         "records": records,
     }
-    verified_path = eu.refs_dir() / "verified.json"
-    verified_path.write_text(
-        json.dumps(out, indent=2, ensure_ascii=False), encoding="utf-8")
+    if not (failures and args.quarantine):
+        _commit_reference_outputs(
+            {verified_path: json.dumps(out, indent=2, ensure_ascii=False).encode("utf-8")}, previous)
 
     print(f"\nverified {out['n_verified']}/{len(entries)}")
     flagged = [(k, r["flags"]) for k, r in records.items() if r.get("flags")]
@@ -190,17 +195,19 @@ def main() -> int:
             bad = {k for k, _ in failures}
             keep = [e for e in entries if e["citekey"] not in bad]
             removed = [e for e in entries if e["citekey"] in bad]
-            (eu.refs_dir() / "quarantine.json").write_text(
-                json.dumps({"at": eu.now(), "entries": removed}, indent=2, ensure_ascii=False),
-                encoding="utf-8")
+            quarantine = eu.refs_dir() / "quarantine.json"
+            prior = json.loads(previous[quarantine])["entries"] if previous[quarantine] else []
             lib["entries"] = keep
-            lib_path.write_text(json.dumps(lib, indent=2, ensure_ascii=False), encoding="utf-8")
             # Quarantine changes the library and therefore invalidates every derived
             # proof/export.  Remove them instead of leaving stale files that can look
             # authoritative to a human or an agent.  The next verifier run recreates
             # the proof from a new source request.
-            for stale in (verified_path, eu.refs_dir() / "refs.bib", eu.refs_dir() / "refs.ris"):
-                stale.unlink(missing_ok=True)
+            guard_library_outputs(watched)
+            _commit_reference_outputs({
+                lib_path: json.dumps(lib, indent=2, ensure_ascii=False).encode("utf-8"),
+                quarantine: json.dumps({"at": eu.now(), "entries": prior + removed},
+                                       indent=2, ensure_ascii=False).encode("utf-8"),
+            }, previous, remove=[verified_path, eu.refs_dir() / "refs.bib", eu.refs_dir() / "refs.ris"])
             print(f"\nquarantined {len(removed)} entr{'y' if len(removed) == 1 else 'ies'};"
                   f" library now holds {len(keep)}")
             print("removed stale verified.json/refs.bib/refs.ris")

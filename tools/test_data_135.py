@@ -58,6 +58,39 @@ class RecordChecks(unittest.TestCase):
         self.sync()
         self.assertFalse(dp.validate(self.project).ok)
 
+    def test_no_false_nonpaged_declaration_with_raw_paging_metadata(self):
+        self.source["pagination"]={"applicable":False}
+        for page in self.pages:
+            del page["next_cursor"]
+        self.sync()
+        self.assertIn("pagination.applicable=false"," ".join(dp.validate(self.project).problems))
+
+    def test_nonpaged_csv_still_checks_bound_transport_receipt(self):
+        path="02_data/raw/rows.csv"
+        (self.project/path).write_text("id,value\n"+"".join(f"{i},{i}\n" for i in range(12)))
+        receipt="02_data/raw/paging.json"
+        self.source["pagination"]={"applicable":False}
+        self.source.pop("record_key")
+        self.source["received_count_evidence"]={"kind":"delimited_rows","path":path,"page_receipt":receipt}
+        for more in (False,True):
+            atomic_json(self.project/receipt,{"payload_sha256":dp.file_sha256(self.project/path),"has_more":more})
+            self.sync()
+            self.assertEqual(dp.validate(self.project).ok,not more)
+
+    def test_api_does_not_prove_total_by_recounting_download(self):
+        self.source["pagination"]={"applicable":False}
+        self.pages=[{"records":[{"id":str(i)} for i in range(12)],"total":12}]
+        self.source["received_count_evidence"]=self.specs[0]
+        self.source["source_total_evidence"]=self.specs[0]
+        self.sync()
+        self.assertIn("source-reported total"," ".join(dp.validate(self.project).problems))
+        self.source["source_total_evidence"]={**self.specs[0],"kind":"json_pointer_integer","pointer":"/total"}
+        self.sync()
+        self.assertTrue(dp.validate(self.project).ok)
+        self.source.update(type="file",source_total_evidence=self.specs[0])
+        self.sync()
+        self.assertTrue(dp.validate(self.project).ok)
+
     def test_missing_or_repeated_pages(self):
         for field,value in [("cursor","wrong-link"),("page",1),("pages",3),("has_more",True)]:
             with self.subTest(field=field):

@@ -212,13 +212,7 @@ def deliver(project, mode="editable"):
     old = _delivery_record(project, context)
     manifest = _exact_path(project, MANIFEST_REL)
     manifest_sha = _sha256(manifest)
-    manifest_data = load(project, MANIFEST_REL)
-    manifest_context = manifest_data.get("journal_context_id")
-    if manifest_context is not None and manifest_context != context["context_id"]:
-        raise ValueError("Managed uploads belong to a different journal context")
     files = expected_files(project)
-    if any(path.name.startswith("~$") for path in files.values()):
-        raise ValueError("Office lock files are not upload documents; correct the exact manifest")
     snapshots = _file_snapshots(files)
     record_path = _delivery_record_path(project, context)
     auxiliary = {}

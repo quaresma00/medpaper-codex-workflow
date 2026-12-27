@@ -35,6 +35,7 @@ verify` for the same final-file measurements used at S23/S24.
 1. Before delegation, verify that the package still matches the user's freeze:
 ```
 .\.venv\Scripts\python.exe tools/package_review.py verify --project project
+.\.venv\Scripts\python.exe tools/package_review.py sync-evidence --project project
 .\.venv\Scripts\python.exe tools/manuscript/scientific_freeze.py verify
 .\.venv\Scripts\python.exe tools/manuscript/journal_workspace.py verify
 ```
@@ -90,7 +91,9 @@ verify` for the same final-file measurements used at S23/S24.
    Under `Verdict`, write the exact `Freeze ID: <freeze_id>` from
    `package_review_freeze.json`, plus `Audit context ID: <audit_context_id>` from
    `08_submission/evidence/evidence_manifest.json`. This binds the verdict to the actual
-   uploads and the journal rules, without treating cache/log changes as author revisions.
+   uploads, portal field values and journal rules. Write each identifier on its own line once.
+   Changed portal fields require focused review of the affected facts and cross-file matches.
+   Renewed source hashes alone do not change portal wording or require author approval.
    Every finding names the affected file and, where available, page plus heading, paragraph,
    table cell or figure panel; include only a short identifying fragment rather than rewriting
    the manuscript. Classify it as `BLOCKING`, `MINOR` or `PREFERENCE`, and cite the exact

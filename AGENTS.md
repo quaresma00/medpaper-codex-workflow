@@ -66,8 +66,12 @@ references each own their topic; this policy contains no historical supersession
 - Ordinary retrospective/database mining has no default public registration/OSF step. For a
   systematic review/meta-analysis or genuine prospective interventional trial, assess actual
   current registration requirements at S03 and timing honestly. Ethics/access remain separate.
-  At S03 ask the author directly for separate ethics and informed-consent choices per
-  source using study_policy.py --questions. Preserve confirmed answers for S21. Verify
+  At S03 verify source documentation first. Public anonymous/deidentified databases
+  receive no routine ethics or consent questions, including within mixed studies. Ask
+  only the unresolved source-specific choices returned by study_policy.py --questions.
+  Compare source protections and similar papers, then check current journal clauses
+  and same-journal examples at S20. Only a missing required author-institution fact
+  reopens a public source at S21. Preserve genuine replies. Independently verify
   data access and redistribution independently. Never invent committee approval, waiver, consent or redistribution rights.
 - Named reporting checklists/forms are considered only after S20 when the selected journal
   explicitly requires one. Do not prepare a generic catalogue.

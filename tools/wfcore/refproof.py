@@ -74,7 +74,7 @@ def _source_record(article) -> dict:
         year = match.group(0) if match else ""
     doi, pmcid = "", ""
     for item in article.findall("MedlineCitation/Article/ELocationID"):
-        if item.get("EIdType") == "doi":
+        if item.get("EIdType") == "doi" and item.get("ValidYN") != "N":
             doi = (item.text or "").strip()
     # Parse independently of the ingestion client, but scope identifiers to
     # this citation's own nodes. Reference ArticleIdList is never its identity.
@@ -92,7 +92,8 @@ def _source_record(article) -> dict:
     flags = []
     if any("Retract" in item for item in publication_types) or "RetractionIn" in corrections:
         flags.append("RETRACTED_OR_RETRACTION")
-    if "ExpressionOfConcernIn" in corrections:
+    if ("ExpressionOfConcernIn" in corrections or "ExpressionOfConcernFor" in corrections
+            or "Expression of Concern" in publication_types):
         flags.append("EXPRESSION_OF_CONCERN")
     if "Preprint" in publication_types:
         flags.append("PREPRINT")
@@ -103,6 +104,10 @@ def _source_record(article) -> dict:
         "authors": authors,
         "title": re.sub(r"\s+", " ", title).strip().rstrip("."),
         "journal": _text(article, ".//Journal/Title"),
+        "journal_abbrev": _text(article, ".//Journal/ISOAbbreviation"),
+        "volume": _text(article, ".//JournalIssue/Volume"),
+        "issue": _text(article, ".//JournalIssue/Issue"),
+        "pages": _text(article, ".//Pagination/MedlinePgn") or _text(article, ".//Pagination/StartPage"),
         "year": year,
         "first_author": authors[0]["last"] if authors else "",
         "abstract": "\n".join(abstract_parts).strip(),
@@ -120,6 +125,8 @@ def parse_pubmed_payload(blob: bytes | str) -> dict[str, dict]:
         for article in root.iter(tag):
             record = _source_record(article)
             if record["pmid"]:
+                if record["pmid"] in records:
+                    raise ValueError("duplicate PubMed record in XML for PMID " + record["pmid"])
                 records[record["pmid"]] = record
     return records
 
@@ -158,6 +165,22 @@ def record_sha256(record: dict) -> str:
 def normalized_abstract(value: object) -> str:
     """Ignore layout whitespace only; preserve negation, numbers, punctuation and case."""
     return re.sub(r"\s+", " ", str(value or "")).strip()
+
+
+def publication_checks(entry: dict, source: dict) -> list[dict]:
+    """Match the actual citation fields, including numbers and non-Latin text.
+
+    Volume, issue and page checks use the independently reparsed XML directly.
+    Keep schema-3 record fingerprints stable for projects already in progress.
+    """
+    checks = []
+    for field in ("title", "journal", "journal_abbrev", "volume", "issue", "pages"):
+        actual, expected = (normalized_abstract(item.get(field)) for item in (entry, source))
+        if field == "title":
+            actual, expected = actual.rstrip("."), expected.rstrip(".")
+        ok = actual == expected and (bool(expected) or field not in {"title", "journal"})
+        checks.append({"field": field, "ok": ok, "expected": expected})
+    return checks
 
 
 def readable_source_errors(project: Path, entry: dict, source: dict | None = None) -> list[str]:
@@ -237,16 +260,13 @@ def registered_fulltext_errors(project: Path, entry: dict, *, retrievals=None) -
 
 def compare_entry_to_source(entry: dict, source: dict) -> list[str]:
     """Recompute all checks that determine whether a library entry is real."""
+    problems = [check["field"] + " differs from PubMed payload"
+                for check in publication_checks(entry, source) if not check["ok"]]
     source = canonical_source(source)
-    problems = []
     if not re.fullmatch(r"\d+", str(entry.get("pmid", ""))):
         problems.append("library PMID is missing or non-numeric")
     elif str(entry.get("pmid")) != source["pmid"]:
         problems.append("PMID differs from PubMed payload")
-    if ratio(entry.get("title", ""), source["title"]) < TITLE_THRESHOLD:
-        problems.append("title differs from PubMed payload")
-    if ratio(entry.get("journal", ""), source["journal"]) < JOURNAL_THRESHOLD:
-        problems.append("journal differs from PubMed payload")
     if str(entry.get("year", "")) != source["year"]:
         problems.append("year differs from PubMed payload")
     first_author = ((entry.get("authors") or [{}])[0].get("last", ""))
@@ -306,8 +326,14 @@ def validate_local_proof(project: Path, required_keys: set[str] | None = None,
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         return False, [f"reference verification files are invalid: {exc}"], 0
 
-    entries = {str(item.get("citekey", "")): item for item in library.get("entries", [])
-               if str(item.get("citekey", ""))}
+    rows = library.get("entries")
+    if not isinstance(rows, list) or not rows or any(
+            not isinstance(row, dict) or not isinstance(row.get("citekey"), str)
+            or not row["citekey"].strip() for row in rows):
+        return False, ["library.json requires nonempty records with citekeys"], 0
+    entries = {row["citekey"]: row for row in rows}
+    if len(entries) != len(rows) or len({str(row.get("pmid", "")) for row in rows}) != len(rows):
+        return False, ["duplicate library citekeys or PMIDs; resolve each article only once"], 0
     records = verified.get("records", {})
     if not isinstance(records, dict):
         records = {}
