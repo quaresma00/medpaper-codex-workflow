@@ -16,7 +16,7 @@ Explain mismatches and access limitations. Examine Methods/Discussion and real d
 not abstracts alone. If necessary figure details or essential comparison PDFs remain unavailable
 after the real retrieval routes, give the author the exact DOI/title and ask for those files;
 do not pretend the article was read, drop its role silently or substitute its abstract.
-Record main/supplement figure/table counts, citation ranges and the roles those citations and
+Record main/supplement figure/table inventories and the roles those citations and
 displays play. Judge whether the examples collectively cover this project's clinical story.
 Do not impose an arbitrary fixed count of project references/displays or imitate decoration.
 The benchmark decides clinical roles, suitable types, panel structure and main/supplement
@@ -87,18 +87,18 @@ Use the same schema for the journal comparison. Do not create a second narrative
   Keep validity-critical Methods in main text. Connected Discussion
   paragraphs are the default; headings need actual design/journal justification. Do not invent
   author declarations early; journal order outranks discipline fallback after selection.
-- `adaptation.references`: `basis`, advisory `ranges` as [low, high] for `introduction`,
-  `methods`, `discussion`, `supplementary`, `library`
-  and `main_total`, and project-specific argument `roles`. Each role has `id`, `section`,
+- `adaptation.references` in science needs `basis` and project-specific argument `roles`.
+  Journal and older plans retain advisory `ranges` as [low, high] for `introduction`, `methods`,
+  `discussion`, `supplementary`, `library` and `main_total`. Each role has `id`, `section`,
   `claim`, `source_type`, `required`, selected `citekeys`, and later the exact cited `passage`.
   Populate real method-source selections before S08; complete other source selections at
   S13 and passages when the section is written. Cover key prior, contradictory and method
   evidence when applicable, not only easy agreeing papers. A selected key must support the
   actual argument on reading. Include a required introduction role. Verify each cited passage
   in its assigned section of the current manuscript, including after journal adaptation.
-  Keep the agreed pool minimum (`library_floor`, normally 45, or the higher explicit project
-  minimum) when completing S13. A lower existing library is unfinished work, not a reason to
-  reduce the configuration. The library size, actual main citations and section citations are
+  Omit `library_floor` unless the author explicitly requires one. Preserve existing locks.
+  At S13 follow the search and evidence-scarcity procedure in quality-before-writing.md.
+  At S17 review usage.json source decisions against the actual assembled paper. The library size, actual main citations and section citations are
   different quantities. Counts do not replace role coverage or permit irrelevant padding;
   an infeasible author requirement is reported for a decision instead of silently weakened.
 - `adaptation.displays`: `inventory_rationale`, `essential_questions`, `omissions`, and for
@@ -109,9 +109,11 @@ Use the same schema for the journal comparison. Do not create a second narrative
 
 ### Comparable measurements and display evidence
 
-For each registered JATS article run `tools/manuscript/benchmark.py metrics --comparator KEY`.
-Check the located sections. For PDF or HTML read and measure equivalent passages directly.
-Use these fields inside `observations` in the same benchmark document.
+At S07 identify clinical questions, arguments, source roles, study design and actual displays.
+Do not collect section lengths or citation counts as prewriting targets. At S17 after assembly
+use [measurement.md](measurement.md) for JATS and equivalent PDF/HTML measurements. Keep
+later observations in claim_bindings.json, outside the sealed benchmark. For S20 and legacy
+plans use the following measurement fields in the benchmark's `observations`.
 
 - `words` and `citations` each cover `introduction`, `methods`, `results` and `discussion`.
   Count narrative paragraphs excluding headings, tables, captions and citation markers.
@@ -122,9 +124,9 @@ Use these fields inside `observations` in the same benchmark document.
   name (e.g. `citations.methods`, `words.results` or `main_total`). Resolve available JATS
   counts or document a located correction under that key. Never substitute a guess.
 - `main_figures` and `main_tables` are observed integers. For `supp_figures`, `supp_tables`
-  and `citations.supplementary`, give `supplement_basis` and `supplement_access`. Use
-  `inspected` with measured integers, `none` with three zeros only for confirmed absence,
-  or `unavailable` with three nulls if attachments remain inaccessible. Exclude unknown
+  and, only when counting citations, `citations.supplementary`, give `supplement_basis`
+  and `supplement_access`. Use `inspected` with measured integers, `none` with zeros only
+  for confirmed absence, or `unavailable` with nulls if attachments remain inaccessible. Exclude unknown
   values from comparisons. Request essential missing material before relying on it.
 - `display_inventory` is a list matching observed counts, with one distinct `id` (e.g.
   `Figure 1`, `Table S1`), `kind` (`main_figure`, `main_table`, `supp_figure`, `supp_table`),
@@ -142,7 +144,7 @@ Use these fields inside `observations` in the same benchmark document.
   `main_figure` or `main_table`. A caption cannot support a claim about legibility.
 
 Run `tools/manuscript/benchmark.py seal --layer science|journal` at S07/S20. The small internal
-lock fixes comparator/adaptation/range/required-role choices before writing or Word builds.
+lock fixes comparator, evidence and required-role choices before writing or Word builds.
 Source selections/passages may be completed without weakening that plan. Do not lower ranges,
 remove required arguments or reset the lock to pass. A real replan follows an explicitly scoped
 user-feedback round at the owning checkpoint and must explain scientific/comparator evidence;
@@ -172,13 +174,11 @@ using `process: none`, `steps: []`, no claimed display and the real scientific r
 Population and primary results need main-text displays when applicable. A flowchart is not
 a primary-result figure. Comparisons/robustness may use appropriate supplementary material;
 unsupported additional analyses are explicitly inapplicable rather than manufactured.
-No fixed total figure/table minimum is introduced. A lower count than comparators requires
-coverage of these roles and actual methodological differences, not "a focused paper is enough".
-For current science plans below the comparator median main-figure count, also retain
-`adaptation.displays.count_comparison` with the actual `planned_main_figures`, computed
-`comparator_median_main_figures` and a concrete `scientific_reason`. Explain which comparator
-research questions do not apply and where this project's necessary evidence is shown. This
-is a reasoned departure, not a requirement to copy their figure count or manufacture analyses.
+At every figure count, locate magnitude, precision and central comparisons. Check that
+readers can distinguish all relevant denominators. A table can convey precision more
+clearly than a new panel. State which comparator tasks do not apply. Record a visible
+panel count only after inspecting the actual graphic. Never infer it from a caption.
+Revisit layout when material evidence is hidden, even if counts resemble published studies.
 
 For population record `summaries: {categorical, continuous}`: category n (%) with actual
 report/patient/available-case denominators, and clinically relevant mean(SD)/median(IQR) plus
@@ -253,7 +253,7 @@ counting scope and final submission fields for enforced limits.
 
 | When | Arguments | What to inspect |
 |---|---|---|
-| Drafting | `metrics --section introduction` (or the current section) | Live chapter even when an older science assembly exists |
+| Drafting | Clinical reading | Develop each argument fully. Defer quantity comparison until S17 |
 | S17 | `metrics --layer science` | Assembled science manuscript and its supplement |
 | S22 | `metrics --layer journal` | Current integration Markdown with journal headings and supplement |
 | S23 | `metrics --layer journal --final` | Actual manifest Word uploads, `integration` and `differences` |
@@ -263,9 +263,9 @@ each section and the supplement. Examine `closest` and every `attention` key. Th
 main-reference advisory remains visible even if the project range is wider. When at least
 two examples have comparable measurements, section length or citation counts outside their
 observed range also prompt review. Repair any missing clinical reasoning or support first.
-Explain each remaining signal once under the matching `range_deviations` key with specific
-evidence. No padding, arbitrary trimming or weakening locked ranges. A missing required
-argument or passage still fails.
+Resolve each remaining signal with current, located evidence as described in
+[scientific-completeness.md](scientific-completeness.md). Fix substantive omissions even
+when all measurements are typical. Journal limits apply only to the adaptation.
 
 At S23 reconcile bibliography counts with the current integration sources. A main or measurable
 supplement bibliography mismatch requires correction. For a section mismatch or indeterminate
@@ -289,7 +289,7 @@ actual submission as different states. A routine executable error stops dependen
 ## Execution and medical reader acceptance
 
 Read `reference/quality-before-writing.md` at this checkpoint. Its sequencing, source-based
-declarations, no free numeric whitelist, soft size budgets and exact current-version confirmation
+declarations, no free numeric whitelist, post-assembly measurements and exact current-version confirmation
 supersede older conflicting instructions. Do not create external-review materials by default.
 
 Read `reference/medical-reader-presentation.md` before display production and acceptance.

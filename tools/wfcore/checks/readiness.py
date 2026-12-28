@@ -6,7 +6,7 @@ from ..readiness import verify_writing, verify_displays
 def _evidence_result(name, run, success):
     try:
         problems = run()
-    except (OSError, ValueError, KeyError, TypeError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
         problems = [str(exc)]  # Expected missing/invalid evidence is a normal failed gate.
     return Result(not problems, name, "; ".join(problems[:8]) or success)
 
@@ -39,6 +39,16 @@ def reader_review_coverage(ctx: Ctx) -> Result:
     problems = verify_reader_review(ctx.project)
     return Result(not problems, "reader_review_coverage", "; ".join(problems[:8]) or
                   "independent reader report binds actual prose, tables and rendered figures; semantic judgment remains with the reviewer")
+
+
+@check("reporting_completeness")
+def reporting_completeness(ctx: Ctx) -> Result:
+    from ..maturity import enabled, reporting_problems
+    if not enabled(ctx.project):
+        return Result(True, "reporting_completeness", "Legacy project. Use maturity.py for optional read-only reassessment.")
+    return _evidence_result("reporting_completeness", lambda: reporting_problems(
+        ctx.project, plan_only=ctx.spec.get("plan_only", False), early=ctx.spec.get("early", False)),
+        "Clinical questions traced to designated findings. Verify interpretation in the independent reading.")
 
 
 @check("writing_ready")

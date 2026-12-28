@@ -5,6 +5,7 @@ The executor must really use a separate read-only agent and preserve its complet
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -15,6 +16,9 @@ from .readiness import atomic_json, load
 
 RECORD=".wf/early_review.json"
 OWNER="S12_reconcile"
+ASSEMBLY_SECTIONS = {"07_manuscript/methods.md": "Methods",
+                     "07_manuscript/supplementary_methods.md": "Supplementary Methods",
+                     "07_manuscript/results.md": "Results"}
 HEADINGS=("Methods and validity", "Results and uncertainty", "Figures and tables",
           "Original article suitability", "Further analysis value", "Required revisions")
 
@@ -122,21 +126,44 @@ def inputs(project, *, schema=None):
     return result
 
 
-def _owner(project):
+def _owner(project, *, assembly=False):
     from .state import State
     from .revision import permits
     state=State(project).load()
-    if state.current!=OWNER and not permits(project,OWNER):
-        raise ValueError("Prepare/attach early scientific review at S12 or its scoped owner correction; do not rewind stages")
+    if state.current == OWNER or permits(project, OWNER):
+        return False
+    if (assembly and state.current == "S17_assemble" and not state.data.get("active_revision_round")
+            and not (project/"07_manuscript/scientific_master_freeze.json").exists()):
+        return True
+    raise ValueError("Prepare/attach early scientific review at S12 or its scoped owner correction; do not rewind stages")
 
 
 def start(project,executor_id, *, reconsider=False, why=None):
-    _owner(project)
+    assembly = _owner(project, assembly=True)
     if not isinstance(executor_id,str) or not executor_id.strip(): raise ValueError("Record the actual executor identity before delegating")
     if type(reconsider) is not bool: raise ValueError("Reconsideration must be an explicit boolean request")
     if why and not reconsider: raise ValueError("Use --reconsider with --why only for an explicit independent opinion reconsideration")
     current=inputs(project)
     previous=load(project,RECORD) if (project/RECORD).is_file() else None
+    if assembly:
+        if not previous or reconsider:
+            raise ValueError("S17 permits only a focused follow-up to an existing scientific review")
+        if not previous.get("report"):
+            if previous.get("assembly_delta") and previous["reviewed_artifacts"] == current:
+                return previous
+            raise ValueError("Preserve the pending independent review and its inputs")
+        prior = previous["report"]
+        report = _safe_path(project, prior["path"])[1]
+        if _sha256(report) != prior["sha256"]:
+            raise ValueError("The original independent review changed")
+        _check_previous_reports(project, previous)
+        evidence = report_evidence(report.read_text(encoding="utf-8"), previous)
+        if evidence["verdict"] != "GO" and not (previous.get("assembly_delta") and evidence["verdict"] == "REVISE"):
+            raise ValueError("Assembly cannot substitute for an independent scientific GO")
+        drift = _drift(project, previous, current)
+        if any(rel not in ASSEMBLY_SECTIONS or rel not in current or rel not in previous["reviewed_artifacts"]
+               for rel in drift):
+            raise ValueError("Only existing Methods, supplementary Methods and Results prose can receive S17 delta review")
     reconsideration=None
     if reconsider:
         if not isinstance(why,str) or len(why.strip())<40 or not re.search(r"[A-Za-z\u4e00-\u9fff]",why):
@@ -154,7 +181,7 @@ def start(project,executor_id, *, reconsider=False, why=None):
     if not reconsider and previous and (previous.get("reviewed_artifacts")==current or (previous.get("report") and not _drift(project,previous,current))):
         # Both pending handoffs and completed unchanged reviews are resumed, not reissued.
         return previous
-    schema=previous.get("input_schema","legacy-directory-v1") if reconsider else _new_input_schema(project)
+    schema=previous.get("input_schema","legacy-directory-v1") if reconsider or assembly else _new_input_schema(project)
     current=inputs(project,schema=schema)
     from .reviewguard import snapshot
     from .determinism import content_sha256
@@ -169,6 +196,12 @@ def start(project,executor_id, *, reconsider=False, why=None):
             "previous_review":previous.get("id") if previous else None}
     from .presentationdelta import snapshot as presentation_snapshot
     record["presentation_baseline"]=presentation_snapshot(project,current)
+    if assembly:
+        if (project/record["report_destination"]).exists():
+            raise ValueError("The next S17 review destination already exists. Preserve the original report")
+        record["assembly_delta"] = dict(prior)
+        record["earlier_reports"] = _previous_reports(previous)
+        record["changed_since_previous"] = drift
     if reconsideration:
         if (project/record["report_destination"]).exists():
             raise ValueError("The next independent report path already exists; preserve/reconcile it rather than overwrite review history")
@@ -219,7 +252,11 @@ def report_evidence(text,record,project=None):
 
 
 def attach(project,report):
-    _owner(project);record=load(project,RECORD)
+    assembly = _owner(project, assembly=True)
+    record=load(project,RECORD)
+    if assembly and not record.get("assembly_delta"):
+        raise ValueError("S17 may attach only its own pending scientific delta review")
+    _check_previous_reports(project, record)
     if record.get("report"): raise ValueError("An attached independent report is immutable; reuse it or prepare the changed scientific inputs")
     if inputs(project)!=record["reviewed_artifacts"]:
         raise ValueError("Scientific inputs changed during reading; prepare the current version before another actual review")
@@ -295,6 +332,17 @@ def resolve(project, revision_round, *, resolutions=None, meaning_review=None):
     return record
 
 
+def _previous_reports(record):
+    prior = record.get("assembly_delta") or record.get("reconsideration", {}).get("previous_report")
+    return record.get("earlier_reports", []) + ([prior] if prior else [])
+
+
+def _check_previous_reports(project, record):
+    for prior in _previous_reports(record):
+        if _sha256(_safe_path(project, prior["path"])[1]) != prior["sha256"]:
+            raise ValueError("The preserved prior independent report changed; reconsideration cannot rewrite review history")
+
+
 def verify(project):
     if not enabled(project): return []
     try:
@@ -304,9 +352,7 @@ def verify(project):
         if drift: return ["Early scientific review is stale only for changed inputs: "+", ".join(drift[:8])+"; use scoped owner fixes and actual independent delta reading, not a full stage replay"]
         path=_safe_path(project,record["report"]["path"])[1]
         if _sha256(path)!=record["report"]["sha256"]: return ["The independent early-review report changed after attachment"]
-        prior=record.get("reconsideration",{}).get("previous_report")
-        if prior and _sha256(_safe_path(project,prior["path"])[1])!=prior["sha256"]:
-            return ["The preserved prior independent report changed; reconsideration cannot rewrite review history"]
+        _check_previous_reports(project, record)
         evidence=report_evidence(path.read_text(encoding="utf-8"),record)
         if evidence["verdict"]!="GO":
             return [f"Early independent verdict {evidence['verdict']}; notify the author now with report and exact barriers. Do not draft Abstract or spend on low-yield extra analyses. Correct true sources in scope, or obtain the author's pivot/stop decision"]
@@ -344,4 +390,20 @@ def _drift(project,record,current):
     # benchmark plan to distinguish those mappings from changed science/display choices.
     if SCIENCE in drift and record.get("benchmark_plan_hash")==plan_hash(dossier(project)):
         drift.remove(SCIENCE)
+    # A source heading alone can change without changing a word of the reviewed
+    # chapter. Trust only a prior snapshot that reproduces its original file hash.
+    before = record.get("presentation_after", record["reviewed_artifacts"])
+    snapshots = record.get("presentation_snapshot", record.get("presentation_baseline", {}))
+    for rel in set(drift) & ASSEMBLY_SECTIONS.keys():
+        prior = snapshots.get(rel, {}).get("text")
+        if not prior or rel not in current or not any(
+                hashlib.sha256(value.encode()).hexdigest().upper() == before.get(rel)
+                for value in (prior, prior.replace("\n", "\r\n"))):
+            continue
+        from manuscript.assemble import normalize_h1
+        chapter = ASSEMBLY_SECTIONS[rel]
+        def body(value):
+            return normalize_h1(value, chapter).partition("\n")[2].lstrip("\n")
+        if body(prior) == body((project/rel).read_text(encoding="utf-8")):
+            drift.remove(rel)
     return drift

@@ -413,13 +413,14 @@ def copy_for_journal(project):
     destination = project / "08_submission/integration/claim_bindings.json"
     if not source.is_file() or destination.exists():
         return
-    rows = json.loads(source.read_text(encoding="utf-8"))["claims"]
+    original = json.loads(source.read_text(encoding="utf-8"))
     rows = [{**r, "path": r["path"].replace("07_manuscript/", "08_submission/integration/", 1)}
-            for r in rows if r.get("path") == "07_manuscript/full_manuscript.md"]
-    original=json.loads(source.read_text(encoding="utf-8"))
+            for r in original["claims"] if r.get("path") == "07_manuscript/full_manuscript.md"]
     external=[{**r,"path":r["path"].replace("07_manuscript/","08_submission/integration/",1)}
               for r in original.get("source_claims",[]) if r.get("path")=="07_manuscript/full_manuscript.md"]
-    atomic_json(destination, {"schema_version": 1, "claims": rows,"source_claims":external})
+    # Keep original locators as candidates. The journal gate rechecks current text and render hashes.
+    anchors = {k: original[k] for k in ("result_passages", "figure_readings") if k in original}
+    atomic_json(destination, {"schema_version": 1, "claims": rows, "source_claims":external, **anchors})
 
 
 def assembled_bindings(project, text):

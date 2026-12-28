@@ -252,7 +252,7 @@ def _visual_problem(project, row, display, path, xml):
     return None
 
 
-def observation_problems(project, row, path):
+def observation_problems(project, row, path, *, defer_counts=False):
     from .benchmarkmetrics import _article, jats_metrics
     key = row["citekey"]
     obs = row["observations"]
@@ -263,7 +263,9 @@ def observation_problems(project, row, path):
     xml = None
     if path.suffix.casefold() == ".xml":
         xml = _article(path)
-        actual = jats_metrics(path,xml)
+        if not defer_counts:
+            from .maturity import enabled
+            actual = jats_metrics(path, xml, legacy=not enabled(project))
         inventory = obs.get("display_inventory") or []
         for tag, prefix, kind in (("fig", r"(?:figure|fig\.?)", "main_figure"), ("table-wrap",r"table","main_table")):
             registered = {int(num[0]) for d in inventory if isinstance(d,dict) and d.get("kind")==kind
@@ -278,7 +280,7 @@ def observation_problems(project, row, path):
                     number = re.fullmatch(prefix+r"\s*(\d+)\.?", "".join(label.itertext()).strip(), re.I)
                     if number and int(number[1]) not in registered:
                         problems.append(f"{key}: missing {kind} {number[1]} identified in article XML")
-    for kind, section in [(k,s) for k in ("words","citations") for s in BODY] + [("main_total",None)]:
+    for kind, section in () if defer_counts else [(k,s) for k in ("words","citations") for s in BODY] + [("main_total",None)]:
         observed = obs.get(kind,{}).get(section) if section else obs.get(kind)
         calculated = actual.get(kind,{}).get(section) if section else actual.get(kind)
         field = f"{kind}.{section}" if section else kind
@@ -289,7 +291,9 @@ def observation_problems(project, row, path):
         if type(observed) is not int or observed < (0 if kind=="citations" else 1):
             problems.append(f"{key}: {field} needs an observed count or an explicit unresolved source limitation")
     status = obs.get("supplement_access")
-    values = [obs.get("supp_figures"), obs.get("supp_tables"), obs.get("citations",{}).get("supplementary")]
+    values = [obs.get("supp_figures"), obs.get("supp_tables")]
+    if not defer_counts:
+        values.append(obs.get("citations",{}).get("supplementary"))
     if status=="unavailable":
         if any(v is not None for v in values) or not substantive(obs.get("supplement_basis")):
             problems.append(f"{key}: unobserved supplementary totals must be null with a source limitation, never zero")
@@ -367,6 +371,9 @@ def recent_comparator_problems(project, doc, entries, *, fresh=False):
                 raise ValueError("older comparator needs an article-specific scientific reason after the recent search")
         except (TypeError, ValueError) as exc: problems.append(f"{key}: actual publication date/recency: {exc}")
         problems.extend(inventory_problems(row))
+    from .maturity import enabled
+    if enabled(project):
+        return problems  # Compare actual reader tasks, not the median number of files.
     displays=doc.get("adaptation", {}).get("displays", {})
     observed=[r.get("observations", {}).get("main_figures") for r in rows]
     if observed and all(type(n) is int for n in observed):
@@ -393,6 +400,8 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
     entries = {e["citekey"]: e for e in load(project, "06_refs/library.json").get("entries", [])}
     records = {r["citekey"]: r for r in load(project, "06_refs/fulltext/retrieval_manifest.json").get("retrievals", [])}
     rows = doc.get("comparators", [])
+    from .maturity import enabled
+    defer_counts = layer == "science" and enabled(project)
     measured = measured_benchmark(project, doc)
     if measured and doc.get("closest_citekey") not in {row.get("citekey") for row in rows}:
         problems.append("Identify the closest actual comparator by closest_citekey")
@@ -450,7 +459,7 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
         if measured:
             if layer == "journal" or not recent_benchmark_required(project, doc):
                 problems.extend(inventory_problems(row))
-            problems.extend(observation_problems(project, row, path))
+            problems.extend(observation_problems(project, row, path, defer_counts=defer_counts))
             if not any(e.get("kind")=="introduction" for e in excerpts):
                 problems.append(f"{key}: locate the actual comparator introduction argument")
         if not {"methods", "discussion", "display"}.issubset({e.get("kind") for e in excerpts}):
@@ -481,12 +490,19 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
     for field in ("methods", "discussion", "main_vs_supplement", "declarations"):
         if not substantive(structure.get(field)): problems.append(f"project structure.{field}: explain actual adaptation")
     refs = adaptation.get("references", {})
-    if layer=="science" and recent_benchmark_required(project,doc):
+    science_draft = defer_counts
+    if science_draft:
+        from .literaturereview import limits
+        try:
+            limits(project, refs)
+        except ValueError as exc:
+            problems.append(str(exc))
+    elif layer=="science" and recent_benchmark_required(project,doc):
         floor=refs.get("library_floor",45)
-        if type(floor) is not int or floor<45:
+        if type(floor) is not int or floor < 45:
             problems.append("Keep the agreed literature-pool floor (normally45); do not autonomously reduce it to match the current library. A changed author requirement must be handled explicitly before resealing")
-    if not substantive(refs.get("basis")): problems.append("Project reference range needs comparator/project basis, not a green-gate target")
-    for section in (*SECTIONS, "library", "main_total"):
+    if not substantive(refs.get("basis")): problems.append("Explain how the evidence needs of this study determine the literature roles")
+    for section in (() if science_draft else (*SECTIONS, "library", "main_total")):
         value = refs.get("ranges", {}).get(section)
         if not isinstance(value, list) or len(value) != 2 or any(type(v) is not int or v < 0 for v in value) or value[0] > value[1]:
             problems.append(f"{section}: evidence-based expected range required (advisory, not a quota)")
@@ -508,7 +524,7 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
         if lock.get("plan_hash") != plan_hash(doc): problems.append("Prewriting benchmark plan changed: do not lower ranges/reset evidence to pass; use scoped, justified replan")
         if layer=="science" and recent_benchmark_required(project,doc):
             agreed=lock.get("library_floor")
-            if type(agreed) is not int or agreed<45:
+            if type(agreed) is not int or agreed < (1 if science_draft else 45):
                 problems.append("Seal the actual agreed literature-pool floor before writing; a later lower configuration is not an exception")
     return problems
 
@@ -531,7 +547,11 @@ def seal(project: Path, layer="science"):
         revision = __import__("wfcore.revision", fromlist=["active"]).active(project)
         if not revision or revision.get("status") != "active": raise ValueError("Changed sealed plan requires an explicit scoped feedback replan, never a pass-seeking reset")
     payload={"plan_hash":plan_hash(doc),"owner":owner}
-    if layer=="science" and recent_benchmark_required(project,doc):
+    from .maturity import enabled
+    if layer == "science" and enabled(project):
+        from .literaturereview import seal_limits
+        payload.update(seal_limits(project, doc["adaptation"]["references"]))
+    elif layer=="science" and recent_benchmark_required(project,doc):
         floor=doc["adaptation"]["references"].get("library_floor",45)
         explicit=state.config().get("targets",{}).get("reflib_min",0)
         if type(explicit) is int and explicit>floor: floor=explicit
@@ -548,11 +568,18 @@ def citation_metrics(project, layer="science", final=False):
     return {key:data[key] for key in SOURCES}
 
 
-def coverage(project: Path, section=None, *, library_only=False, layer="science") -> list[str]:
+def coverage(project: Path, section=None, *, library_only=False, layer="science", enforce=False) -> list[str]:
     from .checks.refs import citekeys
+    from .maturity import enabled
     doc=dossier(project, layer); refs = doc["adaptation"]["references"]
-    keys = {e["citekey"] for e in load(project, "06_refs/library.json").get("entries", [])}; problems = []
-    if layer=="science" and section is None and recent_benchmark_required(project,doc):
+    entries = {e["citekey"]:e for e in load(project, "06_refs/library.json").get("entries", [])}
+    keys = entries.keys(); problems = []
+    review = layer == "science" and section is None and (enforce or enabled(project))
+    if review:
+        from .literaturereview import USAGE, pool_problems, reverse_problems
+        usage = load(project, USAGE) if (project / USAGE).is_file() else {}
+        problems.extend(pool_problems(project, refs, entries, usage))
+    elif layer=="science" and section is None and recent_benchmark_required(project,doc):
         from .state import State
         floor=refs.get("library_floor",45)
         explicit=State(project).load().config().get("targets",{}).get("reflib_min",0)
@@ -563,7 +590,7 @@ def coverage(project: Path, section=None, *, library_only=False, layer="science"
         if len(keys)<floor:
             problems.append(f"Verified literature pool has {len(keys)} unique sources versus agreed minimum{floor}; complete relevant role coverage, do not lower the locked floor or pad unrelated citations. Report infeasible coverage to the author")
     combined = None
-    if not library_only and (layer=="journal" or (section is None and measured_benchmark(project,doc))):
+    if not library_only and (review or layer=="journal" or (section is None and measured_benchmark(project,doc))):
         root = "08_submission/integration" if layer=="journal" else "07_manuscript"
         combined = split_md(project,(project/root/"full_manuscript.md").read_text(encoding="utf-8"),layer=="journal")
     for role in refs["roles"]:
@@ -581,6 +608,8 @@ def coverage(project: Path, section=None, *, library_only=False, layer="science"
         if (not substantive(passage) or passage not in text or (body is not None and passage not in body)
                 or not set(chosen).issubset(set(citekeys(passage)))):
             problems.append(f"{role['id']}: actual argument passage does not cite its declared supporting sources")
+    if review:
+        problems.extend(reverse_problems(project, doc, entries, combined, usage))
     return problems
 
 
@@ -732,6 +761,21 @@ def acceptance_files(project, layer="science", *, final=False, legacy_v2=False):
             files.add("08_submission/bundle/manifest.json")
             files.update(item["file"] for item in manifest["items"] if legacy_v2 or item.get("upload", True))
     files.update({"06_refs/library.json", "06_refs/refs.bib"})
+    from .maturity import enabled, STORY, IDEA
+    if enabled(project):
+        # Partial build inventories can be inspected before all evidence exists.
+        # verify_acceptance independently requires reporting_problems and coverage.
+        evidence = {STORY, IDEA, "01_protocol/protocol_final.md", "07_manuscript/claim_bindings.json"}
+        if (project/STORY).is_file():
+            files.update(load(project, STORY)["result_sources"])
+        if layer == "science":
+            evidence.update({"06_refs/usage.json", "01_protocol/feasibility.md", "06_refs/deepread/deepread_index.json"})
+        else:
+            evidence.add("08_submission/integration/claim_bindings.json")
+            adapted = load(project, "08_submission/integration/artifact_plan.json")
+            files.update(t["source_file"] for name in ("main_tables", "supp_tables") for t in adapted.get(name, [])
+                         if str(t.get("source_file") or "").lower().endswith(".xlsx"))
+        files.update(rel for rel in evidence if (project / rel).is_file())
     doc = dossier(project,layer)
     files.update(row["fulltext"] for row in doc["comparators"])
     if measured_benchmark(project, doc):
@@ -848,6 +892,10 @@ def bind_display_findings(project, report, layer="science", final=False):
 def verify_acceptance(project, layer="science", *, final=False, report=None):
     report = load(project, acceptance_rel(layer, final)) if report is None else report
     problems = []
+    from .maturity import enabled, reporting_problems, deviation_problems
+    current_policy = enabled(project)
+    if current_policy:
+        problems.extend(reporting_problems(project, journal=layer == "journal", final=final))
     problems.extend(coverage(project, layer=layer))
     problems.extend(display_fit(project, layer))
     expected = acceptance_inputs(project, layer, final=final,report=report)
@@ -893,7 +941,12 @@ def verify_acceptance(project, layer="science", *, final=False, report=None):
     doc = dossier(project,layer)
     if measured_benchmark(project,doc) or report.get("acceptance_version")==4:
         metrics = metrics_report(project,layer,final)
-        for key, notices in metrics["attention"].items():
+        anchored = current_policy and layer == "science"
+        if anchored:
+            problems.extend(deviation_problems(project, metrics["attention"], report))
+            from .maturity import measurement_problems
+            problems.extend(measurement_problems(project, doc, report))
+        for key, notices in ({} if anchored else metrics["attention"]).items():
             if not substantive(deviations.get(key)):
                 problems.append(f"{key}: {', '.join(notices)}. Describe actual coverage vs closest examples in range_deviations.{key}, never pad")
         if final:

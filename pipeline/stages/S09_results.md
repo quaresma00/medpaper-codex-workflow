@@ -1,5 +1,10 @@
 # S09 - Results
 
+Use reporting_questions from S06. Write the actual primary comparison with magnitude and
+precision where estimable. Explain meaningful null findings, missingness and interpretation-changing
+supplemental results. Never infer significance from separate intervals. Bind the current Results
+and actual displays as described in reference/scientific-completeness.md.
+
 Use `reference/medical-writing.md` for Results. Consult `reference/numeric-claims.md` only
 while creating/checking bindings or resolving a source ambiguity. Save short finding bindings in
 `07_manuscript/claim_bindings.json`; source facts come from executed analysis, not the prose.

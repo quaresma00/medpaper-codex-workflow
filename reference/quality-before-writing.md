@@ -88,7 +88,7 @@ caps and the inventory. Record `journal_adaptation_reason` in the integration ar
 which displays stay, combine or move and why. Keep frozen science intact; transfer content into
 the journal layer with explicit source/destination mapping. Do not delete key evidence to fit.
 
-## Numeric evidence and three-level size management
+## Numerical support and literature coverage
 
 Own results trace to executed, context-bound facts. Prior-study values are allowed, but each
 exact cited clause uses `claim_bindings.json.source_claims`: `path`, `text`, verified `citekey`,
@@ -101,12 +101,29 @@ The old free-number allowlist is closed. Only Methods constants may use
 `value<TAB>constant<TAB>local evidence path<TAB>concrete rationale` in the existing TSV;
 never use this for findings, prior-study results, tables or arbitrary Discussion values.
 
-Search by missing argument roles, not hit/library quotas. At S17 inspect actual citation and
-section counts; 45-60 cited sources is a soft health band, never a retrieval stop/minimum.
-Every library entry must be cited or have a concrete `uncited_reasons[citekey]` explanation,
-in `06_refs/usage.json` (not verified bibliography), written via `build_library.py --uncited-reason KEY "reason"` rather than editing verified metadata.
-Drafts use benchmarked soft word/citation budgets; assembly does a whole-paper size check;
-after selection, only explicit article-specific official limits justify mandatory trimming.
+Search for unanswered questions and evidence that could change the argument. Work back from
+closest studies, contrary findings, current guidance, original methods and direct validation
+in the relevant population. Reconsider novelty and clinical scope even when all planned
+claims have citations. Keep abstracts within what they establish. Verify disputed details,
+algorithms and precise thresholds in the full source or authoritative technical document.
+If unavailable, narrow the claim and retain the uncertainty.
+
+In new 1.38 science plans, omit `adaptation.references.library_floor` unless the author
+specified a minimum. The default library size is a search signal. A sparse field needs a
+documented expansion, screened records and remaining limits as specified in the
+[S13 card](../pipeline/stages/S13_reflib.md). Explicit floors, including `targets.reflib_min`
+and historical locks, still bind. Report genuine infeasibility. Never lower a floor, pad
+the pool or stop searching solely because the library is large.
+
+Use `06_refs/usage.json` for the S13–S17 source review. Record each unused library entry
+with `build_library.py --uncited-reason KEY "reason"`. For material candidates, locate
+the current claim, the original evidence, any proposed substitute and the specific effect
+on interpretation. Judge relevance by reading both sources. Keep search hits, distinct
+reports, studies, verified articles, full texts actually read, abstract-only evidence and
+actual citations separate. Multiple reports of one study do not establish replication.
+At assembly, compare the completed body and sections with comparable articles, separating
+supplement-only and legend-only citations. Avoid assigning drafts word or citation budgets.
+Apply official limits to the journal copy while preserving the full scientific master.
 
 Legend length is advisory by default. The official typed
 `submission_requirements.json.figure_legend_words` rule uses status/value/source/article_type;

@@ -23,9 +23,23 @@ ALIASES = {"materials and methods": "Methods", "patients and methods": "Methods"
            "statements and declarations": "Declarations and Statements"}
 
 
-def word_count(text: str) -> int:
-    """Document-text tokenizer; the method is explicit, not claimed as Word's UI count."""
-    return len(re.findall(r"\b\w+(?:[’'\-]\w+)*\b", text, re.UNICODE))
+_CJK = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3041-\u3096\u30a1-\u30fa\uac00-\ud7a3\U00020000-\U000323af]")
+_TOKEN = re.compile(
+    r"(?<!\w)(?:(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?|\.\d+)(?:[Ee][+\-]?\d+)?"
+    r"(?:-?[^\W\d_]\w*(?:-\w+)*)?"
+    r"|\w+(?:[’'\-]\w+)*")
+
+
+def count_unit(text: str) -> str:
+    return "CJK characters + other tokens" if _CJK.search(text) else "word tokens"
+
+
+def word_count(text: str, *, legacy=False) -> int:
+    """A local prose estimate. Distinguish continuous CJK from English word counts."""
+    if legacy:
+        return len(re.findall(r"\b\w+(?:[’'\-]\w+)*\b", text, re.UNICODE))
+    remaining, characters = _CJK.subn(" ", text)
+    return characters + len(_TOKEN.findall(remaining))
 
 
 def docx_sections(path: Path, aliases: dict | None = None) -> tuple[str, dict[str, str], str]:
@@ -121,7 +135,7 @@ def administrative_facts(project: Path, requirements, facts):
     return result
 
 
-def build_portal(project: Path) -> dict:
+def build_portal(project: Path, *, legacy=False) -> dict:
     from .journalcontext import guard
     guard(project)
     from .journalrules import limits,compare
@@ -146,8 +160,9 @@ def build_portal(project: Path) -> dict:
     missing = [name for name in include if name not in sections]
     if missing:
         raise ValueError("word-count sections missing from final DOCX: " + ", ".join(missing))
-    counts = {name: word_count(text) for name, text in sections.items()}
-    main_words, broad = scope_totals(rule, counts, word_count(full_text), rules)
+    counts = {name: word_count(text, legacy=legacy) for name, text in sections.items()}
+    visible_count = word_count(full_text, legacy=legacy)
+    main_words, broad = scope_totals(rule, counts, visible_count, rules)
     abstract_words = counts.get("Abstract", 0)
     actual = {"main": main_words, "abstract": abstract_words}
     if rules["references"]["value"] is not None:
@@ -163,7 +178,8 @@ def build_portal(project: Path) -> dict:
     inputs = {rel: _sha256(manuscript), REQUIREMENTS: _sha256(project / REQUIREMENTS),
               AUTHOR_FACTS: _sha256(project / AUTHOR_FACTS), MANIFEST: _sha256(project / MANIFEST)}
     count_basis = {
-        "file": rel, "sha256": inputs[rel], "backend": "medpaper_docx_unicode_v1",
+        "file": rel, "sha256": inputs[rel], "backend": "medpaper_docx_unicode_v2",
+        "units": {name: count_unit(text) for name, text in sections.items()},
         "scope": {"main": list(include), "abstract": ["Abstract"], "all_visible": "Word document body text"},
         "heading_policy": "Section headings excluded from section totals; structured abstract labels included. All-visible includes headings.",
         "use": "Local guideline check and portal preparation. Native Word or portal counts may use different tokenization or scope.",
@@ -173,8 +189,8 @@ def build_portal(project: Path) -> dict:
         "title": title, "abstract": sections["Abstract"],
         "keywords": [part.strip() for part in re.split(r"[,;\n]", sections.get("Keywords", "")) if part.strip()],
         "article_type": requirements.get("article_type"),
-        "word_counts": {"method": "final DOCX visible-text Unicode words; hyphenated words count as one; main section headings excluded; structured abstract subheading text included",
-                        "main": main_words, "abstract": abstract_words, "all_visible": word_count(full_text),
+        "word_counts": {"method": "Local DOCX estimate. Hyphenated terms, decimal and comma-grouped numbers count once each. CJK characters count individually. Main section headings excluded, structured abstract labels included.",
+                        "main": main_words, "abstract": abstract_words, "all_visible": visible_count,
                         "sections": counts, "included_sections": include, "rule_source": rule["source"],
                         "basis": count_basis},
         "administrative_facts": admin,
@@ -184,6 +200,10 @@ def build_portal(project: Path) -> dict:
     if broad is not None:
         payload["word_counts"]["broad_upper_bound"] = broad
         count_basis["scope"]["broad_exclude_sections"] = rule.get("broad_exclude_sections", [])
+    if legacy:
+        payload["word_counts"]["method"] = _LEGACY_METHOD
+        count_basis["backend"] = "medpaper_docx_unicode_v1"
+        count_basis.pop("units")
     from .declarations import portal_fields
     extra = portal_fields(requirements, facts)
     if extra:
@@ -195,12 +215,20 @@ def build_portal(project: Path) -> dict:
     return payload
 
 
+_LEGACY_METHOD = ("final DOCX visible-text Unicode words; hyphenated words count as one; "
+                  "main section headings excluded; structured abstract subheading text included")
+
+
 def verify_portal(project: Path) -> list[str]:
     try:
-        saved, current = load(project, PORTAL), build_portal(project)
+        from .maturity import enabled
+        saved = load(project, PORTAL)
         # Existing receipts remain valid when their source-bound values and rule
         # definition still match. New writes include the explicit backend/scope.
-        if "basis" not in saved.get("word_counts", {}):
+        old = saved.get("word_counts", {})
+        legacy = old.get("method") == _LEGACY_METHOD and not enabled(project)
+        current = build_portal(project, legacy=legacy)
+        if legacy and "basis" not in old:
             current["word_counts"].pop("basis", None)
         if saved != current:
             return ["portal fields/counts are stale; rerun tools/manuscript/submission_fields.py"]

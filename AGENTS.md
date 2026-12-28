@@ -83,8 +83,12 @@ references each own their topic; this policy contains no historical supersession
 
 - Benchmark actual close medical full texts before writing or expensive production. Use the
   latest 5–10 comparable papers (normally the last 24 months) to determine figure/table roles
-  and count ranges. Read actual displays; explain necessary older/fewer-paper exceptions and
-  justify a smaller final inventory scientifically, never by token/time cost.
+  and missing clinical comparisons. Read actual displays; explain necessary older/fewer-paper exceptions and
+  justify display placement by actual evidence and clinical utility. Use
+  reference/scientific-completeness.md for current projects. Map all prespecified outcomes
+  at S06. Check results and precision before S12. Draft fully without numerical targets
+  from published papers. Measure only after S17 assembly and recheck affected evidence.
+  Do not compress the scientific master for a potential journal.
   Let the scientific question and reader tasks determine references/displays, not universal quotas,
   cost or a minimum viable set. Never pad references or weaken a target to pass. Applicable
   selection is main Figure 1 with real units/branches; show the population, primary findings

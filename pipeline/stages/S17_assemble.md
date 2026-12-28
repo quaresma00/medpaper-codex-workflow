@@ -1,5 +1,11 @@
 # S17 - Select the title and assemble the complete manuscript
 
+Follow reference/scientific-completeness.md. Draft fully before measuring. Use the actual
+assembled paper, not stale chapter files. Revisit S13 usage.json and the closest and opposing
+research, then trace reporting_questions back from Results and real displays. Use
+tools/manuscript/maturity.py --review <findings.json> for focused diagnosis before acceptance.
+A prior scientific GO permits a draft, not automatic delivery.
+
 Before drafting the Abstract, run `early_review.py check`: the current S12 independent
 Original-article review must be GO. A missing/stale/REVISE/NO_GO report is not permission
 to keep writing. Correct only affected owners and obtain actual independent delta reading.

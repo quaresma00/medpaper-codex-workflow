@@ -105,7 +105,15 @@ def reference_usage(ctx):
     try:
         library=load(ctx.project,"06_refs/library.json"); entries={r["citekey"]:r for r in library["entries"]}
         cited=set()
-        for name in ("introduction","methods","results","discussion","abstract","supplementary_methods"):
+        from ..maturity import enabled
+        if enabled(ctx.project):
+            from ..benchmarkmetrics import _displays
+            cited.update(citekeys((ctx.project/"07_manuscript/full_manuscript.md").read_text(encoding="utf-8")))
+            _displays(ctx.project, "science", cited)
+            names = ("supplementary_methods",)
+        else:
+            names = ("introduction","methods","results","discussion","abstract","supplementary_methods")
+        for name in names:
             path=ctx.project/f"07_manuscript/{name}.md"
             if path.is_file(): cited.update(citekeys(path.read_text(encoding="utf-8")))
         usage=ctx.project/"06_refs/usage.json"
@@ -123,7 +131,8 @@ def manuscript_size_health(ctx):
         words=", ".join(f"{key}={n if n is not None else 'unknown'}" for key,n in data["words"].items())
         issues=" | ".join(f"{key}: {', '.join(notes)}" for key,notes in data["attention"].items())
         return Result(not issues,"manuscript_size_health",
-                      f"Comparable prose {words}. {data['main_total']} cited sources. " +
+                      f"{data.get('count_unit', 'Comparable prose')} {words}. Body total {data.get('body_word_total', 'unknown')}, "
+                      f"distinct body citations {data.get('main_reference_total', 'unknown')}, main bibliography {data['main_total']}. " +
                       (issues + ". Explain once in executor acceptance; never pad." if issues else "No quantity signal."),
                       severity="warn")
     except (OSError,ValueError,TypeError,KeyError) as exc: return Result(False,"manuscript_size_health",str(exc))

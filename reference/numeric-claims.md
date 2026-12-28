@@ -1,5 +1,7 @@
 # Source-bound reported findings
 
+For v1.38 see [scientific-completeness.md](scientific-completeness.md) before S05 export and both S06 decisions. Export real between-group comparisons with `kind: "contrast"` next to `context` and `values`.
+
 Use at S05/S06 when exporting results, S09/S10/S17 when reporting them, and for affected
 revisions. This is backstage provenance, not a table or paragraph for the submitted paper.
 Never fabricate data or manually edit result JSON to make a claim pass. Correct and execute
@@ -104,7 +106,31 @@ binding and its actual context observations. No new scientific analysis is impli
 Do not bind a whole section or use all facts as a global whitelist. The guard verifies signed
 numbers, rounded values and P thresholds against the claim's own facts. Common CI confidence
 levels and figure/table labels are not findings; small numbers and P values are not exempt.
-Constants in Methods need the typed source-bound constant entry specified by quality-before-writing.md, not a free number allowlist or fabricated results.
+For Methods design constants recorded during analysis, use the typed entry in
+`quality-before-writing.md`. Never add a finding to an allowance or hand-edit results.
+
+**Late documentation of an already executed formula.** During a scoped manuscript
+revision, leave analysis outputs and their permissions untouched. Add one entry per
+constant to the top-level `method_constants` array of `07_manuscript/claim_bindings.json`.
+Preserve the other bindings. Each entry contains the following fields.
+
+- `path` identifies `07_manuscript/methods.md` or `07_manuscript/supplementary_methods.md`.
+  `text` is the exact, unique complete paragraph. `value` is the exact numeric string
+  occurring once there. Bind each coefficient separately.
+- `source_path` points to the original document under `00_input/`, `01_protocol/` or
+  `06_refs/`. Record its `source_sha256`, a page, table or section in `locator`, and
+  a verbatim `excerpt` including the value. Use the actual published source. A
+  transcription created to satisfy the check is invalid.
+- `script` is the executed producer or a declared code dependency. `code` quotes the
+  actual formula including the coefficient. `result` and `result_sha256` identify the
+  existing result with a matching retained replay. Never backfill a missing execution.
+
+Only unchanged Methods paragraphs inherit this evidence in a combined or journal
+manuscript. The check verifies text, numbers and file identities. The scientific reader
+must compare the equation, variables, conversion direction and units against the original
+document and executed code. A genuine rule, input or calculation change requires
+scientific revision and replay of the affected producers, results and dependent displays
+and prose. Rebinding the old evidence cannot approve that change.
 
 At S10 the table builder appends cell bindings to the same file: `path`, `sheet`, `cell`,
 `text` (exact string value returned by the workbook reader), `fact_ids`, and `label_cells`

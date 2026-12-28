@@ -3,7 +3,7 @@
 Read `reference/project-benchmarking.md` completely. Complete the genuine full-text benchmark
 and seal its project adaptation before Methods or expensive production. Seed the same formal
 PubMed library using selected comparator/method PMIDs and verify it; S13 later completes it.
-Record comparison evidence and project citation-role/range choices in the existing benchmark
+Record comparison evidence and project citation-role choices in the existing benchmark
 Markdown's `benchmark_version: 1` block. Counts are reference points, not fixed minima/caps.
 Abstracts and a bare "benchmarked" flag do not satisfy this gate.
 
@@ -29,9 +29,8 @@ first keep panels from filling up with explanatory text later.
 ```
    Write `project/01_protocol/artifact_benchmark.md` with headings
    `Comparable papers surveyed`, `Figure/table counts observed`, `Chosen inventory and why`.
-   Record the observed range (e.g. "4-6 main figures, 2-3 main tables, n=8 papers"), and
-   justify your inventory against it. Optimize complete medical communication; fewer items
-   are not inherently better and extra items must not be added merely to imitate counts.
+   Record actual displays individually. Plan comparisons, uncertainty and reader tasks.
+   Keep aggregate comparisons for S17. Never give the draft a target based on these counts.
    Counts alone are insufficient. Read the actual Methods/Results and at least one table
    and figure from actual identity-verified registered medical full texts. In the same benchmark
    note record their clinical ordering, labels, denominators, uncertainty and footnote/legend
@@ -140,17 +139,17 @@ first keep panels from filling up with explanatory text later.
   legend title between the heading and the first body sentence.
 
 ## Close
-Run `tools/manuscript/benchmark.py seal` before closing. Do not reduce its protected ranges
-or required argument roles after drafting to get a green check; use a justified scoped replan.
+Run `tools/manuscript/benchmark.py seal` before closing. Do not weaken required evidence
+or argument roles after drafting to get a green check; use a justified scoped replan.
 
 ```
-.\.venv\Scripts\python.exe tools/wf.py advance --note "inventory: <F main / T main / F supp / T supp> vs benchmark <range>; legends written"
+.\.venv\Scripts\python.exe tools/wf.py advance --note "inventory: <F main / T main / F supp / T supp> with actual reader tasks; legends written"
 ```
 
 ## v1.14 execution update
 
 Read `reference/quality-before-writing.md` at this checkpoint. Its sequencing, source-based
-declarations, no free numeric whitelist, soft size budgets and exact current-version confirmation
+declarations, no free numeric whitelist, post-assembly measurements and exact current-version confirmation
 supersede older conflicting instructions. Do not create external-review materials by default.
 
 ## Medical-reader presentation

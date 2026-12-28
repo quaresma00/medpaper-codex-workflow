@@ -127,6 +127,10 @@ def writing_sources(project: Path, *, validate_analysis: bool = True) -> dict[st
         json.loads(_safe_path(project, rel)[1].read_text(encoding="utf-8"))
     explicit = [CONTRACT, FACTS, "01_protocol/protocol_final.md",
                 "02_data/acquisition_manifest.json"]
+    # Protect the originally proposed outcomes even when their display order changes.
+    from .maturity import enabled, IDEA
+    if enabled(project) and (project / IDEA).is_file():
+        explicit.append(IDEA)
     # Old studies keep their real deviation source; new studies use the final
     # protocol's deviations section, without maintaining a second manual copy.
     if (project / "01_protocol/protocol_diff.md").is_file():

@@ -24,15 +24,12 @@ gap-to-objective argument before writing, then read it without the literature no
    Compare the closest study's actual question, population and result with the proposed gap.
    Spell out the consequence of the unanswered question. Check that its evidence supports
    that consequence, since service volume alone need not establish burden or harm.
-   The project range can be met even when this explanation is missing. Repair the argument
+   Explain disagreements and limits of earlier evidence. Repair any remaining gaps
    using verified sources, retrieving only genuinely missing support. Keep justified brevity.
 2. Write `project/07_manuscript/introduction.md`. Cite with pandoc markers `[@key]`, keys
    from `refs.bib` only.
 3. Bind the benchmark's Introduction argument roles to exact cited passages, assess evidence
-   coverage and inspect the range diagnostically. Never pad or reduce a gate target:
-```
-.\.venv\Scripts\python.exe tools/manuscript/benchmark.py metrics --section introduction
-```
+   coverage and expand the medical argument wherever readers would still be guessing.
    Later journal-specific limits apply only to the integration copy, not this scientific master.
 
 ## Outputs
@@ -56,8 +53,7 @@ and edit the actual Introduction against its objective and verified literature, 
 In the existing reading use `quote` for the exact gap sentence, `clinical_reading` for
 the medical consequence and `fact_readback` for the closest comparator's citekey and
 why the gap remains. This backstage attribution does not mandate citing an unrelated
-paper in prose. Address unusual measures here and reuse the reason at S17.
-For v1.36 studies, advance appends the measured word and reference counts and gap automatically.
+paper in prose. Hand off the actual gap. Compare lengths and citations only at S17.
 Do not defer generic language cleanup or claim-evidence repair to the assembled manuscript.
 
 ```

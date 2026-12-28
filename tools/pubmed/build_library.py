@@ -105,14 +105,14 @@ def _entry_from_record(rec: dict, taken: set[str]) -> dict:
 
 def add_records(lib: dict, records: list[dict]) -> tuple[int, int, int]:
     by_pmid = {e.get("pmid"): e for e in lib["entries"] if e.get("pmid")}
-    by_doi = {e.get("doi"): e for e in lib["entries"] if e.get("doi")}
+    by_doi = {e["doi"].strip().casefold() for e in lib["entries"] if e.get("doi")}
     taken = {e["citekey"] for e in lib["entries"]}
     added = dropped = dup = 0
     for rec in records:
         if rec.get("pmid") and rec["pmid"] in by_pmid:
             dup += 1
             continue
-        if rec.get("doi") and rec["doi"] in by_doi:
+        if rec.get("doi") and rec["doi"].strip().casefold() in by_doi:
             dup += 1
             continue
         entry = _entry_from_record(rec, taken)
@@ -120,7 +120,7 @@ def add_records(lib: dict, records: list[dict]) -> tuple[int, int, int]:
         if entry["pmid"]:
             by_pmid[entry["pmid"]] = entry
         if entry["doi"]:
-            by_doi[entry["doi"]] = entry
+            by_doi.add(entry["doi"].strip().casefold())
         added += 1
     return added, dropped, dup
 
@@ -403,8 +403,13 @@ def main() -> int:
         if args.topic or args.add_query or args.add_ids or args.drop or args.export:
             raise ValueError("Record usage separately from metadata acquisition/export")
         from wfcore.readiness import atomic_json
+        from wfcore.revision import guard_outputs
         usage=eu.project_root()/"06_refs/usage.json"
+        # S17 usage notes are scoped separately from the verified S13 metadata.
+        guard_outputs(eu.project_root(), [usage])
         record=json.loads(usage.read_text(encoding="utf-8")) if usage.is_file() else {"uncited_reasons":{}}
+        if not isinstance(record, dict) or not isinstance(record.setdefault("uncited_reasons", {}), dict):
+            raise ValueError("Keep the existing review data and a citekey-to-reason map in usage.json")
         for key,reason in args.uncited_reason:
             if key not in {e["citekey"] for e in lib["entries"]} or len(reason.strip())<20:
                 raise ValueError("Uncited reason needs an existing citekey and concrete explanation")
@@ -441,8 +446,12 @@ def main() -> int:
     queries += args.add_query
 
     for q in queries:
-        res = eu.esearch(q, retmax=args.retmax, years=args.years)
+        res = eu.esearch(q, retmax=args.retmax, years=args.years, record=False)
         recs = eu.efetch(res["ids"])
+        # Keep the same discovery evidence as client.py search, including
+        # records screened out before the independent library verification.
+        res["fetch_files"] = {r["cache_file"]: r["cache_sha256"] for r in recs}
+        eu.append_manifest(res)
         added, dropped, dup = add_records(lib, recs)
         lib.setdefault("queries", []).append(
             {"query": q, "at": eu.now(), "hits": res["count"], "added": added,

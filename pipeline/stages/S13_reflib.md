@@ -65,6 +65,48 @@ Everything the Introduction and Discussion say about the literature comes from h
    citekey that supports it. The Introduction is written from these notes plus the
    source content, so vague notes here become vague prose later. Detailed method or numerical
    claims require the relevant full text regardless of abstract availability.
+6. Check the search in reverse. Read the nearest papers, counterexamples, guideline
+   updates, original method reports and direct clinical validation where relevant. Look
+   for a source that changes novelty, the comparator, the outcome or the limits of the
+   inference, even if its claim was absent from the plan. Search further while a material
+   gap remains. Distinguish duplicate identifiers for one article from multiple reports
+   of a single study.
+
+## Evidence decisions for new 1.38 scientific manuscripts
+
+Keep these decisions in the existing `06_refs/usage.json`. Preserve its other fields.
+The S13 gate checks pool evidence and source identities. It does not require unwritten
+prose. S17 checks the corresponding passages in the assembled manuscript.
+
+- **Material studies.** The review automatically includes S02 cited discovery records,
+  S07 comparators including the closest paper, and S15 selections once read. Add further
+  material studies to `priority_sources` as a list of citekeys or discovery keys
+  (`pmid` followed by the PMID). A discovery-only hit needs the recorded search and
+  original EFetch XML. To cite it, add and verify it, then use the library citekey.
+- **Sparse evidence.** Below the default search signal, first broaden the strategy.
+  Use `tools/pubmed/client.py search --query "<strategy>" --retmax <sufficient size>`
+  to screen without adding irrelevant entries. In `scarcity.searches`, list the
+  `cache_file` paths from the scan manifest for the original and expanded strategies.
+  Use distinct actual queries with distinct translations and complete result sets,
+  including a relevant study in the library. Recover missing batches or partition
+  truncated searches into complete searches. In `scarcity.expansion` describe how the
+  scope changed. Map each distinct screened PMID outside the library to its actual
+  exclusion reason in `scarcity.excluded`. Explain unresolved uncertainty in
+  `scarcity.limitations`. Check search relevance and selection by reading the records.
+  This route cannot waive an explicit `targets.reflib_min`, a declared
+  `adaptation.references.library_floor` or a previously locked minimum.
+- **At assembly.** Use a planned role's exact cited passage when available. Otherwise
+  set `source_review[key].passage` to the exact current claim in Introduction, Discussion
+  or Methods. The closest paper needs an Introduction or Discussion anchor. Use the
+  library key where available. For an uncited candidate, supply an exact short
+  `excerpt` from its abstract or registered full text, a relevant `axis` (population,
+  decision, comparator, outcome, time, method, design or setting), the concrete
+  `difference` and the `implication` for originality or interpretation. A specific
+  `uncited_reasons[key]` can also supply the difference. Set `decision` to
+  `different_scope` for a genuine mismatch. For `covered`, name the substitute in
+  `covered_by`, cite it in that passage and supply its own `replacement_excerpt`.
+  Read both sources to determine whether the substitute actually supports the same
+  comparison and outcome. Revise the claim or cite the missing study if it does not.
 
 ## Outputs
 - `06_refs/library.json`

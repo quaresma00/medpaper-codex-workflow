@@ -33,6 +33,12 @@ capability is unavailable, preserve the pending review and report the exact miss
 Use the native browser's documented manual handoff for login/human verification. A file
 record of a browser pause cannot itself transfer control of the actual browser.
 
+For v1.38 studies, draft a complete journal-independent paper. Read recent close full
+texts for evidence and display tasks. Withhold publication length, citation and display
+targets from writers. Trace primary and negative findings before the S12 review. At S17
+compare the actual assembled draft, resolve gaps with located evidence, then use S18 and
+explicit S19 approval. Trim only the journal copy after selection.
+
 At S03, check source documentation first. Never routinely ask ethics or consent questions
 for public anonymous/deidentified secondary data, even in mixed studies. Use only unresolved
 source-specific choices from study_policy.py --questions. At S20 check the current journal

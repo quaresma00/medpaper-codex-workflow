@@ -53,34 +53,46 @@ def searches(project, manifest=MANIFEST):
         yield row
 
 
-def citation_errors(project, keys):
+def discovery_records(project, pmids, *, rows=None, require_hash=False):
+    """Read original search and fetch records for selected PMIDs, without promoting them to citations."""
     from pubmed.eutils import _digest
+    wanted = set(pmids)
+    checked, records, hits = set(), {}, set()
+    for row in searches(project) if rows is None else rows:
+        if require_hash and not row.get("cache_sha256"):
+            continue
+        fetches = row.get("fetch_files", {})
+        if not isinstance(fetches, dict):
+            raise ValueError("Invalid PubMed discovery batch hashes")
+        ids = row["ids"]
+        hits.update(ids)
+        for start in range(0, len(ids), 200):
+            batch = ids[start:start + 200]
+            unresolved = wanted.intersection(batch) - records.keys()
+            if not unresolved:
+                continue
+            rel = f"06_refs/cache/efetch_pubmed_{_digest(','.join(batch))}.xml"
+            if rel in checked:
+                continue
+            if (require_hash or "fetch_files" in row) and not fetches.get(rel):
+                continue
+            if not (project / rel).is_file():
+                continue
+            blob = _payload(project, rel, fetches.get(rel))
+            checked.add(rel)
+            parsed = refproof.parse_pubmed_payload(blob)
+            records.update({pmid: parsed[pmid] for pmid in unresolved if pmid in parsed})
+    return hits, records
+
+
+def citation_errors(project, keys):
     wanted = {}
     for key in keys:
         match = re.fullmatch(r"pmid([1-9]\d*)", key, re.I)
         if not match:
             return [f"Use retrieved [@pmidNNN] discovery keys at feasibility, not {key}"]
         wanted[match[1]] = key
-    checked, records, hits = set(), {}, set()
-    for row in searches(project):
-        ids = row["ids"]
-        hits.update(ids)
-        for start in range(0, len(ids), 200):
-            batch = ids[start:start + 200]
-            unresolved = (wanted.keys() - records.keys()).intersection(batch)
-            if not unresolved:
-                continue
-            rel = f"06_refs/cache/efetch_pubmed_{_digest(','.join(batch))}.xml"
-            if rel in checked:
-                continue
-            if "fetch_files" in row and not row["fetch_files"].get(rel):
-                continue
-            if not (project / rel).is_file():
-                continue
-            blob = _payload(project, rel, row.get("fetch_files", {}).get(rel))
-            checked.add(rel)
-            parsed = refproof.parse_pubmed_payload(blob)
-            records.update({pmid: parsed[pmid] for pmid in unresolved if pmid in parsed})
+    hits, records = discovery_records(project, wanted)
     errors = []
     for pmid, key in wanted.items():
         record = records.get(pmid, {})

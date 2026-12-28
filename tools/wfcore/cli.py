@@ -42,7 +42,7 @@ NON_OVERRIDABLE_GATES = {
     "scientific_master_frozen",
     "scientific_master_unchanged",
     "journal_workspace_ready",
-    "writing_ready", "display_prototypes_reviewed", "feedback_batch_sealed",
+    "writing_ready", "reporting_completeness", "display_prototypes_reviewed", "feedback_batch_sealed",
     "portal_fields_current", "bundle_matches_freeze", "submission_audit_matches_freeze",
     "bundle_complete", "docx_bundle_ready", "package_content_matches_baseline",
     "reader_review_coverage",
@@ -563,8 +563,14 @@ def cmd_decide(args) -> int:
         print("rationale too short (need >= 40 chars). A decision without a reason is a guess.")
         return 1
     try:
+        if (args.name, args.value) in {("analysis_converged", "YES"), ("go_nogo_2", "GO")}:
+            from . import maturity
+            if maturity.enabled(st.project):
+                pending = maturity.reporting_problems(st.project, plan_only=True)
+                if pending:
+                    raise ValueError("; ".join(pending[:8]))
         st.record_decision(args.name, args.value, args.why)
-    except (OSError,ValueError,TypeError,KeyError) as exc:
+    except (OSError,ValueError,TypeError,KeyError,IndexError,AttributeError) as exc:
         print(f"decision not recorded: {exc}",file=sys.stderr)
         return 2
     st.add_note(f"[DECISION] {args.name} = {args.value}\n{args.why}")

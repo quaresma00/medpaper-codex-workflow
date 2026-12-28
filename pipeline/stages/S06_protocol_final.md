@@ -1,5 +1,9 @@
 # S06 - Final protocol + go/no-go #2
 
+Before both S06 decisions and the writing freeze, map every intake outcome, important null result and
+interpretation-changing finding using reporting_questions in reference/scientific-completeness.md.
+Run tools/manuscript/maturity.py --plan for diagnosis. Freeze science, leave layout adjustable.
+
 Follow `reference/analysis-execution.md` for converged outputs. Writing readiness verifies
 current receipted results against retained real replay evidence without rerunning models.
 If sources changed, repair/replay their producers and true dependents; do not fake a pass.

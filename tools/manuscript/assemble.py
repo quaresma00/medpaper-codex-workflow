@@ -25,13 +25,50 @@ def read_required(project: Path, rel: str) -> str:
     return path.read_text(encoding="utf-8", errors="replace").strip()
 
 
+HEADING = re.compile(r"^(#{1,6})[ \t]+(.+?)\s*$")
+ALIASES = {
+    "Methods": {"materials and methods", "patients and methods", "subjects and methods"},
+    "Declarations and Statements": {"declarations", "statements and declarations", "statements"},
+    "Figure legends": {"figure captions", "figure legend"},
+}
+
+
 def normalize_h1(text: str, expected: str) -> str:
-    lines = text.strip().splitlines()
-    if lines and re.fullmatch(r"#\s+.+", lines[0].strip()):
-        lines[0] = f"# {expected}"
-    else:
-        lines.insert(0, f"# {expected}")
-    return "\n".join(lines).strip()
+    """Canonicalize only a chapter label. Keep distinct medical subheadings."""
+    lines = text.strip().lstrip("\ufeff").splitlines()
+    names = {expected.casefold(), *ALIASES.get(expected, set())}
+    leading = True
+    nested = False
+    body = []
+    for line in lines:
+        head = HEADING.fullmatch(line.strip())
+        if head:
+            label = head[2].strip(" #*_:").casefold()
+            if leading and label in names:
+                body.clear()
+                continue
+            # A genuine subheading written as H1 should not replace the chapter.
+            if head[1] == "#":
+                nested = True
+            if nested and len(head[1]) < 6:
+                line = "#" + line.strip()
+        if line.strip():
+            leading = False
+        body.append(line)
+    pending = None
+    for line in body:
+        if not line.strip():
+            continue
+        head = HEADING.fullmatch(line.strip())
+        if head and pending:
+            if head[2].strip(" #*_:").casefold() == pending[2].strip(" #*_:").casefold():
+                raise ValueError(f"repeated adjacent heading in {expected}: {head[2]}")
+            if len(head[1]) <= len(pending[1]) and expected != "Figure legends":
+                raise ValueError(f"empty manuscript subsection: {pending[2]}")
+        pending = head
+    if expected != "Figure legends" and (pending or not any(line.strip() for line in body)):
+        raise ValueError(f"empty manuscript section: {expected}")
+    return "\n".join([f"# {expected}", *body]).strip()
 
 
 def selected_title(text: str) -> str:

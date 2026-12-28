@@ -1,5 +1,10 @@
 # S22 - Journal adaptation of accepted medical prose
 
+Apply only current sourced limits to this derived copy. Check reporting_questions against
+adapted Results and actual main/supplement displays. Renew changed passage/cell/figure bindings
+in integration/claim_bindings.json. Essential comparisons and consequential caveats must survive
+renumbering or compression. Never edit the approved scientific source to fit these limits.
+
 Run `tools/manuscript/benchmark.py metrics --layer journal` against this adaptation.
 Check statement labels, meaning, order and destinations in the assembled journal text.
 Provisional word estimates guide editing. Measure the actual upload before certifying limits.

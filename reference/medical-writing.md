@@ -1,5 +1,10 @@
 # Medical writing at the point of drafting
 
+Draft a full scientific argument without inheriting lengths or citation budgets from
+publication formats. Use close studies for substance and clinical presentation. Explain
+unfavorable findings, uncertainty and the limits of translation with the same care as positive
+results. Follow reference/scientific-completeness.md for the later evidence review.
+
 Read this short guide once at S08/S09/S14/S16/S17 and reuse the relevant section.
 At actual read-back, resolve vague referents into the real eligible unit/population,
 selection criterion and comparison where needed. A sentence must be medically intelligible

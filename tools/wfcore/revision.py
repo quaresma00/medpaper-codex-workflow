@@ -361,6 +361,8 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
                            ("S22_polish", ".wf/executor_acceptance_journal_pre.json"),
                            ("S23_package", ".wf/executor_acceptance_journal_final.json")):
         if stage in stages: controls.add(control)
+    if any(sid[:3] in {"S13", "S14", "S15", "S16", "S17"} for sid in stages):
+        controls.add("06_refs/usage.json")
     for sid in stages:
         for output in pipeline.stage(sid).outputs:
             if (output.endswith(("manifest.json", "qc_report.json", "_review.md", "_qc.md", "moved_to_legend.md"))

@@ -135,6 +135,8 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
         if version_tuple(pin)>=(1,36,0):
             from . import readerfirst
             record["reader_task"]=readerfirst.assignment(project,current)
+            if version_tuple(pin) >= (1,38,0):
+                record["maturity_required"] = True
     record["report_destination"]=f".wf/review_inbox/{record['id']}.md"
     if record["schema_version"] >= 5:
         from .reviewguard import snapshot
@@ -227,6 +229,9 @@ def attach(project: Path, scope: str, report: Path, *, revalidation: bool = Fals
         from . import readerfirst
         verify_clinical_reading(project, bodies,require_intro=bool(record.get("reader_task")))
         readerfirst.verify(record.get("reader_task"),evidence[0],project)
+        if record.get("maturity_required"):
+            from .maturity import verify_critique
+            verify_critique(project, bodies, record["reader_task"])
     for heading in headings:
         if len(bodies.get(heading, "")) < 80:
             raise ValueError(f"review needs substantive {heading} findings")

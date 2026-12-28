@@ -6,7 +6,7 @@ from pathlib import Path
 from . import checks
 from .checks import Ctx, Result
 
-PREREQUISITE_CHECKS = {"outputs_exist", "writing_ready", "feedback_batch_sealed", "medical_benchmark",
+PREREQUISITE_CHECKS = {"outputs_exist", "writing_ready", "reporting_completeness", "feedback_batch_sealed", "medical_benchmark",
                       "literature_coverage", "executor_acceptance", "medical_display_story",
                       "medical_display_production", "journal_requirements_current", "discussion_ready",
                       "early_original_article_review", "section_medical_polished"}

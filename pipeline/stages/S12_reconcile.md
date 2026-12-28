@@ -1,5 +1,10 @@
 # S12 - Reconcile artifacts and review Original-article viability before Abstract
 
+Before delegation, check reporting_completeness (tools/manuscript/maturity.py --early).
+Have the same independent reviewer reconstruct each key comparison, population, denominator,
+weighting, precision and inference from the actual displays and text. Identify hidden null results
+and conflicting evidence. Repair only affected sources before the Abstract.
+
 Tables and figures are already final enough to support Results: S10 tables -> S11 figures ->
 S09 Results. This checkpoint reconciles actual outputs and obtains the early independent
 scientific judgment, before Introduction/Discussion/Abstract and expensive full assembly.

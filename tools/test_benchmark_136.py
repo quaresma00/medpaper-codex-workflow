@@ -173,6 +173,17 @@ class Metrics(unittest.TestCase):
 
 class VariantBenchmark(unittest.TestCase):
     def test_new_science_and_journal_plans_seal_with_current_distinct_evidence(self):
+        p, doc, f = self.science_fixture()
+        self.assertEqual(m.registered_metrics(p,"test1")["words"]["introduction"],7)
+        self.check_journal(p, doc, f)
+
+    def test_science_plan_without_preselected_lengths_or_reference_budgets(self):
+        p, doc, f = self.science_fixture("1.38.0")
+        self.assertEqual(m.metrics_report(p)["attention"], {})
+        self.assertNotIn("ranges", doc["adaptation"]["references"])
+        self.assertEqual(b.load(p, ".wf/benchmark_science_lock.json")["pool_policy"], "search_signal")
+
+    def science_fixture(self, version="1.36.0"):
         import test_early_benchmark_128 as early
         import test_medical_displays_122 as displays
         recent, display = early.RecentBenchmarkTests(), displays.MedicalDisplaysTests()
@@ -180,10 +191,10 @@ class VariantBenchmark(unittest.TestCase):
             case.setUp()
             self.addCleanup(case.doCleanups)
         p, doc, f = recent.project, recent.doc, recent.base
-        # Build a fresh v1.36 synthetic plan rather than replacing a real lock.
+        # Build a synthetic plan for the selected engine pin.
         (p/".wf/benchmark_science_lock.json").unlink()
         st = f.state.load()
-        st.data.update(pipeline_version="1.36.0", engine_pin="1.36.0")
+        st.data.update(pipeline_version=version, engine_pin=version)
         st.save()
         f.data("01_protocol/artifact_plan.json", display.plan)
         roles = display.benchmark["adaptation"]["displays"]["role_mapping"]
@@ -216,10 +227,20 @@ class VariantBenchmark(unittest.TestCase):
                     item.update(view="inspected",visual_file=rel,visual_sha256=_sha256(p/rel),
                                 visual_reading="The isolated test raster contains a plain rectangle.")
         f.data("06_refs/fulltext/retrieval_manifest.json",manifest)
+        if version == "1.38.0":
+            for key in ("ranges", "library_floor"):
+                doc["adaptation"]["references"].pop(key, None)
+            doc["adaptation"]["displays"].pop("count_comparison", None)
+            for row in doc["comparators"]:
+                for key in ("words", "citations", "main_total"):
+                    row["observations"].pop(key, None)
         f.write_doc()
         b.seal(p)
         self.assertEqual(b.verify_benchmark(p),[])
-        self.assertEqual(m.registered_metrics(p,"test1")["words"]["introduction"],7)
+        return p, doc, f
+
+    def check_journal(self, p, doc, f):
+        st = f.state.load()
         self.assertEqual(m.metrics_report(p)["closest"]["citekey"],"test1")
         st.data.update(current="S20_journal")
         st.save()

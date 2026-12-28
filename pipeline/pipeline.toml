@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.37.0"
+version = "1.38.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 
@@ -78,8 +78,8 @@ always_allowed = [
 # (stored in project/.wf/config.toml, which wins over these defaults)
 # ------------------------------------------------------------------------------
 [targets]
-# Literature/section/display quantities come from the sealed project benchmark,
-# never universal quality quotas. Only sourced journal requirements are hard caps.
+# Scientific drafts have no comparator-derived budgets. Measure the assembled paper.
+# Apply sourced journal limits only to the derived submission.
 column_width_mm_single = 90.0
 column_width_mm_double = 180.0
 figure_dpi_min = 300
@@ -247,6 +247,11 @@ allowed = ["GO"]
 
 [[stage.gate]]
 check = "writing_ready"
+
+[[stage.gate]]
+check = "reporting_completeness"
+since = "1.38.0"
+plan_only = true
 
 [[stage]]
 id = "S07_artifacts"
@@ -466,6 +471,11 @@ check = "numbers_cross_match"
 
 [[stage.gate]]
 check = "writing_ready"
+
+[[stage.gate]]
+check = "reporting_completeness"
+since = "1.38.0"
+early = true
 
 [[stage.gate]]
 check = "early_original_article_review"

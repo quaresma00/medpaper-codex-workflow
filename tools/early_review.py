@@ -25,6 +25,11 @@ def main():
         from wfcore.engineintegrity import verify_engine
         verify_engine(Path(__file__).resolve().parents[1])
         if args.command=="start":
+            from wfcore import maturity
+            if maturity.enabled(project):
+                pending = maturity.reporting_problems(project, early=True)
+                if pending:
+                    raise ValueError("; ".join(pending[:8]))
             record=earlyreview.start(project,args.executor_id,reconsider=args.reconsider,why=args.why)
             print(json.dumps({key:record.get(key) for key in ("id","input_schema","report_destination","reader_task","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},ensure_ascii=False,indent=2))
         elif args.command=="attach":
@@ -45,7 +50,7 @@ def main():
             print(json.dumps({"ok":not problems,"problems":problems},ensure_ascii=False))
             return 2 if problems else 0
         return 0
-    except (OSError,ValueError,KeyError,TypeError) as exc: print("Early review pending: "+str(exc));return 2
+    except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError) as exc: print("Early review pending: "+str(exc));return 2
 
 
 if __name__=="__main__": raise SystemExit(main())

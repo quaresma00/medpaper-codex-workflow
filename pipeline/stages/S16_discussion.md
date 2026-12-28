@@ -5,7 +5,8 @@ subheadings are optional when the design/current journal examples actually justi
 After the clean draft, check why the best relevant prior evidence agrees or differs,
 whether alternative explanations remain plausible and which clinical decision the results
 could actually inform. Name consequential biases and their direction where defensible.
-Even a discussion within its expected range needs revision if it restates the results.
+Give the argument room to develop without a word or citation budget. Test conflicting evidence,
+clinical significance and limits of inference. Do not turn additional space into a second Results.
 
 ## Prepare the writer's materials
 

@@ -1,5 +1,9 @@
 # S19 - Scientific subagent review and scoped correction rounds
 
+Present the initial independent verdict separately from changes, affected evidence rechecked,
+remaining risks, exact current files and approval status. A request to inspect or continue
+cannot confirm this version, start journal selection or authorize edits to frozen science.
+
 ## Purpose
 Deliver a professional medical paper through independent reading and executor correction,
 not by asking the user to discover routine defects. No review ZIP is created. Preserve old

@@ -175,20 +175,115 @@ def _offenders(text: str, floats, strings, allowed, p_values=None) -> list[tuple
     return bad
 
 
+def _constant_evidence(project, row, token, cache):
+    """An existing, reproduced producer and the original published method must agree."""
+    from analysis.reproduce import PROOFS, canonical
+    from ..benchmark import text_of
+    from ..packagefreeze import _safe_path, _sha256
+    from ..readiness import load
+    source, raw = _safe_path(project, row["source_path"])
+    result, output = _safe_path(project, row["result"])
+    script, producer = _safe_path(project, row["script"])
+    if (not source.startswith(("00_input/", "01_protocol/", "06_refs/"))
+            or not re.fullmatch(r"03_analysis/results/[^/]+\.json", result)
+            or not script.startswith("03_analysis/code/") or producer.suffix.lower() not in {".r", ".py"}):
+        raise ValueError("Supply the original method document, actual producer and existing result")
+    if source not in cache:
+        raw_text = raw.read_text(encoding="utf-8") if raw.suffix.lower() in {".txt", ".md", ".csv", ".tsv"} else text_of(raw)
+        cache[source] = (_sha256(raw), " ".join(raw_text.split()))
+    digest, document = cache[source]
+    excerpt = " ".join(row["excerpt"].split())
+    if (digest != row["source_sha256"].upper() or not row["locator"].strip()
+            or len(excerpt) <= len(token) or excerpt not in document or token not in NUM_RE.findall(excerpt)):
+        raise ValueError("Method constant needs a located, exact excerpt from the unchanged original document")
+    if result not in cache:
+        actual = load(project, result)
+        env = actual["environment"]
+        proof = load(project, PROOFS)[result]
+        replay, retained = _safe_path(project, proof["replayed"])
+        identity = {"output": _sha256(output), "script": env["script_sha256"], "inputs": env["inputs"]}
+        if (env.get("writer") != "medpaper-results-v1" or not env["inputs"]
+                or proof["identity"] != identity or not replay.startswith(".wf/reproduction/")
+                or _sha256(retained) != proof["replay_sha256"] or canonical(load(project, replay)) != canonical(actual)):
+            raise ValueError("Missing or stale reproduction proof for the existing method")
+        cache[result] = (identity, env["script"])
+    identity, main = cache[result]
+    if script not in cache:
+        lines = producer.read_text(encoding="utf-8").splitlines()
+        cache[script] = (_sha256(producer), "\n".join(line.partition("#")[0].rstrip() for line in lines))
+    script_hash, code = cache[script]
+    snippet = row["code"].strip()
+    if (row["result_sha256"].upper() != identity["output"]
+            or not main.startswith("03_analysis/code/")
+            or (script != main and _sha256(_safe_path(project, main)[1]) != identity["script"])
+            or script_hash != (identity["script"] if script == main else identity["inputs"].get(script))
+            or snippet not in code or len(snippet) <= len(token) or token not in NUM_RE.findall(snippet)):
+        raise ValueError("Formula or producer differs from the executed analysis. Verify affected science first")
+
+
+def _mask_constants(ctx, rel, text):
+    """Authorize one constant in one exact Methods paragraph, never an arbitrary value."""
+    from ..manuscript_scope import blank_spans, chapter_names, chapters
+    bindings = ctx.p("07_manuscript/claim_bindings.json")
+    if not bindings.is_file() or not rel.endswith(("/methods.md", "/supplementary_methods.md", "/full_manuscript.md")):
+        return text
+    rows = json.loads(bindings.read_text(encoding="utf-8")).get("method_constants", [])
+    if not rows:
+        return text
+    origin = "07_manuscript/" + ("supplementary_methods.md" if rel.endswith("supplementary_methods.md") else "methods.md")
+    if not isinstance(rows, list) or any(not isinstance(row, dict) or row.get("path") not in {
+            "07_manuscript/methods.md", "07_manuscript/supplementary_methods.md"} for row in rows):
+        raise ValueError("method_constants must identify their actual scientific Methods files")
+    rows = [r for r in rows if r["path"] == origin]
+    if not rows:
+        return text
+    start, end = 0, len(text)
+    if rel.endswith("/full_manuscript.md"):
+        names = chapter_names({"Methods", "Materials and methods", "Patients and methods"}, ctx.project, rel)
+        sections = [(a, b) for title, _, a, b in chapters(text) if title in names]
+        if len(sections) != 1:
+            raise ValueError("Method constant needs one unambiguous Methods chapter")
+        start, end = sections[0]
+
+    def paragraphs(content):
+        return [p.strip() for p in re.split(r"\n[ \t]*\n|(?m:^#{1,6}[ \t]+[^\n]*$)", content) if p.strip()]
+
+    original = paragraphs(ctx.p(origin).read_text(encoding="utf-8"))
+    current = paragraphs(text[start:end])
+    spans, cache = [], {}
+    for row in rows:
+        paragraph, token = row["text"], row["value"]
+        if (not isinstance(token, str) or not NUM_RE.fullmatch(token) or original.count(paragraph) != 1
+                or NUM_RE.findall(paragraph).count(token) != 1):
+            raise ValueError("Bind each method constant to its unique, complete source paragraph and exact numeric token")
+        if rel.startswith("08_submission/") and paragraph not in current:
+            continue  # No exemption for rewritten or moved journal prose.
+        if current.count(paragraph) != 1 or text.count(paragraph, start, end) != 1:
+            raise ValueError("The approved method paragraph changed. Verify formula, direction, units and analysis before rebinding")
+        _constant_evidence(ctx.project, row, token, cache)
+        pos = text.index(paragraph, start, end)
+        spans.extend((pos + m.start(), pos + m.end()) for m in NUM_RE.finditer(paragraph) if m[1] == token)
+    return blank_spans(text, spans)
+
+
 def _prose_offenders(ctx, rel, text, floats, strings, allowed):
     """Carry typed Methods constants only through the exact composed source block.
 
     A Methods allowance must never become a Results/Abstract number exemption.
     Changed, duplicate or missing source blocks fail closed rather than borrowing it.
     """
+    masked = _mask_constants(ctx, rel, text)
     if not rel.endswith("full_manuscript.md"):
-        return _offenders(text, floats, strings, allowed)
+        return _offenders(masked, floats, strings, allowed)
     from ..manuscript_scope import blank_spans, chapter_names, chapters
     references = chapter_names({"References", "Reference", "Bibliography"}, ctx.project, rel)
-    text = blank_spans(text, [(start, end) for title, start, _, end in chapters(text)
-                             if title in references])
+    spans = [(start, end) for title, start, _, end in chapters(text) if title in references]
+    text, masked = blank_spans(text, spans), blank_spans(masked, spans)
     source = ctx.p("07_manuscript/methods.md")
     block = source.read_text(encoding="utf-8").strip() if source.is_file() else ""
+    if block:
+        from manuscript.assemble import normalize_h1
+        block = normalize_h1(block, "Methods")
     if not block or text.count(block) != 1:
         # Only unchanged accepted paragraphs in one journal Methods section.
         if rel.startswith("08_submission/integration/") and block:
@@ -210,15 +305,15 @@ def _prose_offenders(ctx, rel, text, floats, strings, allowed):
                     for lo, hi in sorted(spans):
                         for start, stop, allowed_values in ((pos,lo,set()),(lo,hi,constants)):
                             offenders.extend((line+text[:start].count("\n"), token)
-                                for line,token in _offenders(text[start:stop],floats,strings,allowed_values))
+                                for line,token in _offenders(masked[start:stop],floats,strings,allowed_values))
                         pos=hi
                     offenders.extend((line+text[:pos].count("\n"),token)
-                        for line,token in _offenders(text[pos:],floats,strings,set()))
+                        for line,token in _offenders(masked[pos:],floats,strings,set()))
                     return offenders
-        return _offenders(text, floats, strings, set())
+        return _offenders(masked, floats, strings, set())
     start = text.index(block); end = start + len(block)
     pieces = ((text[:start], set(), 0),
-              (text[start:end], _allowlist(ctx), text[:start].count("\n")),
+              (masked[start:end], _allowlist(ctx), text[:start].count("\n")),
               (text[end:], set(), text[:end].count("\n")))
     return [(line + offset, token) for part, constants, offset in pieces
             for line, token in _offenders(part, floats, strings, constants)]
@@ -283,7 +378,10 @@ def numbers_have_provenance(ctx: Ctx) -> Result:
     masked, external_problems = mask(ctx.project,rel,ctx.read(rel))
     if external_problems:
         return Result(False,"numbers_have_provenance","; ".join(external_problems[:8]))
-    bad = _prose_offenders(ctx, rel, admin_scrub(masked, ctx.project, rel), floats, strings, allowed)
+    try:
+        bad = _prose_offenders(ctx, rel, admin_scrub(masked, ctx.project, rel), floats, strings, allowed)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return Result(False, "numbers_have_provenance", f"{rel}: Methods evidence: {exc}")
     if bad:
         shown = "; ".join(f"line {ln}: {tok}" for ln, tok in bad[:10])
         return Result(

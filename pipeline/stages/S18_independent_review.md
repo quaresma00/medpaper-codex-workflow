@@ -1,5 +1,11 @@
 # S18 - Independent publication-readiness review
 
+For v1.38 full rounds, under the existing Reporting completeness heading quote a current
+Results passage in double quotes and name the closest comparator citekey. Explain the strongest
+remaining editorial objection, where that paper explains more or differs, and the most likely
+misreading of a denominator, precision, contrast or clinical implication. Check reported null
+findings. A real defect remains actionable even if the numbers match. Reuse this one review.
+
 Give the reviewer the registration/reporting boundary from AGENTS.md: no default public
 registration or prefilled reporting checklist for ordinary mining/retrospective studies.
 Judge actual methodological completeness and validity, not missing nonrequired paperwork;

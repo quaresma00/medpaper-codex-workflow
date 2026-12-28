@@ -91,6 +91,12 @@ class Receipts:
         if spec.get("check") not in INPUTS or spec.get("live", False):
             return None
         patterns = list(INPUTS[spec["check"]])
+        if spec["check"] in {"medical_benchmark", "literature_coverage", "executor_acceptance"}:
+            from .maturity import enabled
+            if enabled(self.project) and spec.get("layer", "science") == "science":
+                patterns.extend(("06_refs/usage.json", "06_refs/deepread/deepread_index.json", "01_protocol/feasibility.md", ".wf/benchmark_science_lock.json",
+                                 "06_refs/cache/scan_manifest.json", "06_refs/cache/esearch*.json",
+                                 "06_refs/cache/efetch*.xml", "06_refs/fulltext/*"))
         if spec["check"] in {"medical_benchmark","literature_coverage"}:
             from .benchmark import SCIENCE, JOURNAL, dossier, observed_inputs
             layer = spec.get("layer","science")
@@ -111,8 +117,30 @@ class Receipts:
             for location in ("07_manuscript/claim_bindings.json","08_submission/integration/claim_bindings.json"):
                 path=self.project/location
                 if path.is_file():
-                    patterns.extend(row["source_path"] for row in json.loads(path.read_text(encoding="utf-8")).get("claims",[]) if row.get("kind")=="unit_scale" and row.get("source_path"))
-                    patterns.extend(row["fulltext"] for row in json.loads(path.read_text(encoding="utf-8")).get("source_claims",[]) if row.get("fulltext"))
+                    bindings = json.loads(path.read_text(encoding="utf-8"))
+                    patterns.extend(row["source_path"] for row in bindings.get("claims",[]) if row.get("kind")=="unit_scale" and row.get("source_path"))
+                    patterns.extend(row["fulltext"] for row in bindings.get("source_claims",[]) if row.get("fulltext"))
+                    if location.startswith("07_") and bindings.get("method_constants"):
+                        from analysis.reproduce import PROOFS
+                        patterns.append(PROOFS)
+                        proof = self.project / PROOFS
+                        proofs = json.loads(proof.read_text(encoding="utf-8")) if proof.is_file() else {}
+                        if not isinstance(bindings["method_constants"], list) or not isinstance(proofs, dict):
+                            return None
+                        for row in bindings["method_constants"]:
+                            if not isinstance(row, dict) or not all(isinstance(row.get(k), str) for k in
+                                                                   ("source_path","script","path","result")):
+                                return None
+                            patterns.extend(row[k] for k in ("source_path","script","path"))
+                            result = _safe_path(self.project, row["result"])[1]
+                            if result.is_file():
+                                data = json.loads(result.read_text(encoding="utf-8"))
+                                main = data.get("environment", {}).get("script")
+                                if main:
+                                    patterns.append(main)
+                            replay = proofs.get(row["result"], {}).get("replayed")
+                            if replay:
+                                patterns.append(replay)
             allowlist = self.project / "03_analysis/results/number_allowlist.tsv"
             if allowlist.is_file():
                 for line in allowlist.read_text(encoding="utf-8").splitlines():

@@ -177,6 +177,9 @@ def introduction_handoff(project):
         raise ValueError("Use the accepted current Introduction before handoff")
     review = params["review"]
     _clinical_scope(project,rel,(project/rel).read_text(encoding="utf-8"),review)
+    from .maturity import enabled
+    if enabled(project):
+        return f"Clinical gap — {' '.join(review['quote'].split())}. Check the evidence for this claim, not length."
     from .benchmarkmetrics import metrics_report
     metrics = metrics_report(project,section="introduction")
     return (f"Introduction — {metrics['words']['introduction']} comparable words, "

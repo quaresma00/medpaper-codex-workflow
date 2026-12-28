@@ -7,7 +7,9 @@ wording/formatting revision or create hand-written execution/verification metada
 
 Read `reference/numeric-claims.md` before result exports. Export reportable findings with
 their actual clinical context and named values from executed code; never retrofit invented
-results to satisfy a writing gate.
+results to satisfy a writing gate. When estimating a genuine between-group contrast, label
+its actual exported object with kind="contrast" in the producing code. Do not label separate
+group estimates as a contrast. See reference/scientific-completeness.md before export.
 
 Read `reference/r-first.md`: do not default every method to Python. R statistical producers
 write the same full-precision result JSON/provenance. Keep one producer per finding and

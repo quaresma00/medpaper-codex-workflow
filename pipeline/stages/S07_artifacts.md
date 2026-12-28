@@ -10,8 +10,8 @@ comparisons and fixed numerical quotas are insufficient. Use the source-scoped c
 labels and reversible physical presentation profile already in artifact_plan.json.
 
 Choose `closest_citekey` by fit of question, design and analysis. Use
-`reference/project-benchmarking.md` and `benchmark.py metrics --comparator <citekey>`
-where supported. Compare actual section lengths, citation roles and medical arguments.
+`reference/project-benchmarking.md` for evidence roles, alternative explanations and medical
+arguments. Defer numerical comparisons until S17. Do not give writers publication budgets.
 Keep a caption-only reading distinct from seeing the actual image. An inaccessible appendix
 has unknown content. Record zero only with evidence. Study how a reader obtains the main
 contrast, uncertainty and denominator from the best examples before choosing a layout.
@@ -24,9 +24,9 @@ Map actual comparator figure/table pages to adopted/modified/omitted roles in th
 benchmark. Prototype with real complete data, without refitting approved results to draw.
 Same-template supplementary displays may share one source-bound representative prototype
 under efficient-quality.md; final displays are each medically and visually checked.
-If this study has fewer main figures than the comparator median, explain actual scientific
-differences and reader-task coverage in count_comparison. Cost, convenience and a generic
-claim that 2–3 figures are enough do not justify an otherwise thin Original article.
+For each S06 question decide where readers will see magnitude, precision, denominators
+and important negative findings. At any figure count, check whether adjacent groups are
+directly comparable and whether any missing view could change the interpretation.
 New statistical graphics default to managed R; record a real exception for Python.
 Choose types, panel structure and implementation from those real reader tasks and comparators.
 Built-in recipes are optional starting points, not the permitted scope of medical graphics.

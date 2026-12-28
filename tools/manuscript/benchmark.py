@@ -16,14 +16,17 @@ def main():
     parser.add_argument("--layer", choices=["science", "journal"], default="science")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--section", choices=["introduction", "methods", "results", "discussion", "supplementary"],
-                       help="Metrics for this drafting section only, even when an older assembly exists")
-    scope.add_argument("--comparator", help="Measure a registered full text by citekey (structured JATS)")
+                       help="Current section only. Science measurements start after manuscript assembly")
+    scope.add_argument("--comparator", help="Measure a registered full text by citekey after science assembly (structured JATS)")
+    parser.add_argument("--reassess",action="store_true",help="Read-only current metrics on an older assembled science project")
     parser.add_argument("--review", type=Path, help="Executor-authored findings, not automatically generated PASS")
     parser.add_argument("--final", action="store_true", help="Bind actual final journal uploads, not only integration prose")
     parser.add_argument("--limit",type=int,default=12,help="style diagnostics to show; full reading remains mandatory")
     parser.add_argument("--offset",type=int,default=0)
     args = parser.parse_args(); project = (args.project or project_dir()).resolve()
     try:
+        if args.reassess and (args.command!="metrics" or args.layer!="science" or args.section or args.final):
+            raise ValueError("--reassess requires metrics on the complete science manuscript")
         if args.final and (args.layer != "journal" or args.command not in {"accept", "metrics", "style"}):
             raise ValueError("--final needs --layer journal and metrics, style or accept")
         if (args.section or args.comparator) and (args.command != "metrics" or args.final):
@@ -39,9 +42,9 @@ def main():
         elif args.command == "metrics":
             if args.comparator:
                 from wfcore.benchmarkmetrics import registered_metrics
-                result = registered_metrics(project, args.comparator)
+                result = registered_metrics(project, args.comparator, reassess=args.reassess)
             else:
-                result = benchmark.metrics_report(project, args.layer, args.final, args.section)
+                result = benchmark.metrics_report(project, args.layer, args.final, args.section, reassess=args.reassess)
             print(json.dumps(result, ensure_ascii=False))
         elif args.command == "verify":
             problems = benchmark.verify_benchmark(project, args.layer)
