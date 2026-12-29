@@ -238,6 +238,16 @@ Extend the EXISTING executor report, not a new document:
   supplements all three medical checks, not a semantic certificate for the whole display.
   Older pinned projects opt in through `display_language_version: 1` on that existing
   executor report; do not silently migrate state or backfill an old observation.
+- From v1.39 record that same `visible_wording` at S10/S11 in
+  `01_protocol/display_review.json` under `final_reviews[ID]`. For a readable layer use
+  the exact `locator` from `wfcore.medicalstyle.display_surfaces(project, entry)` and
+  add a separate `reader_location`, e.g. “Treatment column heading” for `Main!B2`.
+  Use the actual planned worksheet. For a picture without extractable text, describe
+  the visible location directly in `locator` and leave the machine index out. Check the
+  entire display and its legend. Verify labels align with the right marks, including
+  stacked segments. The shared observation carries forward when the evidence is unchanged.
+  Resolve wording flags by role. A header and a row with identical wording can have
+  different meanings. Repeated instances of the same role appear under `also_at`.
 - Current managed R PNGs are scanned through their exact hash-bound rendered SVG, producer
   and result sources. An unbound neighbouring SVG, hidden/definition text or a changed script
   cannot certify image wording. These small inputs join the existing acceptance identity;

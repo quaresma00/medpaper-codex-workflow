@@ -1,5 +1,29 @@
 # 科学稿验收与定点修订
 
+## 文献数量和证据层次
+
+S07 在既有对标记录的 `adaptation.references` 中保存项目明确采用的 `library_floor`。
+只有作者确实规定下限时才写 `floor_source`，其中 `path` 指向 00_input 下实际的
+Markdown 或 TXT 原话文件，`quote` 引用含该数字的原文。沿用的旧下限与项目计划
+各保留其来源。默认检索提示不构成作者要求。无法达到已锁定下限时说明缺口，禁止自行降低。
+
+S17 的 `tools/manuscript/maturity.py` 将返回的不同 PMID、未取完的检索、库内条目、
+本地核验通过的文献、附有精读记录的来源、可定位到论证段落的引文和全文实际引用分开报告。
+未知显示为 null。对照原文才能判断论据是否支持句子。保留原有 PubMed 独立核验。
+
+若单篇没有取到，先保留该次查找结果。有权使用的整卷 PDF、附录或作者版本可放在
+`06_refs/fulltext/`，实际核读后用以下命令登记。页码以 PDF 第一页为 1，locator
+另记印刷页、章节或段落。原文必须能从指定页提取，扫描件不能用猜测的页码过关。
+
+```text
+tools/pubmed/fulltext.py component --citekey KEY --file PATH --kind chapter --pages FIRST LAST --page PAGE --locator LOCATION --source-version VERSION --excerpt QUOTE --confirmed-by READER --identity-note EVIDENCE --source-url URL --access oa --authorization-note BASIS
+```
+
+可选类型为 chapter、appendix、author_manuscript。有授权的非开放来源采用 authorized。
+精读索引和数字引用注明返回的 `component_id`、同一 `locator` 和实际文件。仅附录能
+支持其具体内容，不能代替整篇精读。无摘要条目可先依据原始 PubMed XML 登记章节或作者稿，
+随后仍必须运行真实文献核验。不能把登记来源当成通过核验，也不因曾获其他项目授权而登录。
+
 适用于锁定在 1.38 及以上的项目。早期版本可用本文末尾的只读检查。继续使用原有的 25 个阶段，不增加审稿轮次或单独的验收档案。
 
 ## 先问读者需要知道什么

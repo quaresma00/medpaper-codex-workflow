@@ -6,7 +6,7 @@ import stat
 from urllib.parse import quote, unquote, urlsplit
 
 from . import reviewrounds
-from .packagefreeze import _sha256
+from .packagefreeze import _safe_path, _sha256
 
 
 def _reader_texts(project, current, plan):
@@ -82,9 +82,39 @@ def _reader_texts(project, current, plan):
     return texts
 
 
-def export(project,scope,words):
+def verify_author_copy(project, record):
+    proof = record["author_copy"]
+    if (proof["round"] != record["id"] or not proof["files"] or
+            "07_manuscript/full_manuscript.md" not in proof["files"]):
+        raise ValueError("The reading copy does not identify this manuscript round")
+    folder = _safe_path(project,proof["folder"])[1]
+    if (not proof["folder"].startswith(".wf/author_reading/") or not folder.is_dir()
+            or {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()} != set(proof["files"])):
+        raise ValueError("The actual author copy attachment list changed. Reconcile and present the current version")
+    for rel, digest in proof["files"].items():
+        if rel not in record["after"]:
+            raise ValueError(f"Unbound author attachment: {rel}")
+        item = _safe_path(project, proof["folder"] + "/" + rel)[1]
+        if not item.is_file() or _sha256(item) != digest:
+            raise ValueError(f"Author copy changed: {rel}. Reconcile the original source and present the current version.")
+
+
+def export(project,scope,words, *, author=False):
     current=reviewrounds.inputs(project,scope)
     rendered={}
+    record = reviewrounds.latest(project,scope) or {}
+    if author:
+        if (scope != "manuscript" or not record.get("closed_at") or record.get("user_decision")
+                or record.get("unresolved") or record.get("after") != current):
+            raise ValueError("Only present a closed, current manuscript awaiting its actual author response")
+        if record.get("author_copy"):
+            try:
+                verify_author_copy(project,record)
+            except (OSError,ValueError):
+                if not words.strip():
+                    raise ValueError("The reading copy drifted. Reconcile edits first. Record the reason for reissuing with --why")
+            else:
+                return project / record["author_copy"]["folder"]
     if scope=="package":
         from .packagefreeze import expected_files
         uploads=expected_files(project)
@@ -102,8 +132,8 @@ def export(project,scope,words):
         if any(_sha256(project/rel)!=digest for rel,digest in current.items()):
             raise ValueError("Reader source changed during citation rendering")
         current.pop("06_refs/refs.bib", None)
-    record=reviewrounds.latest(project,scope) or {}
-    folder=project/".wf"/"external_review"/f"{scope}-{reviewrounds.now().replace(':','').replace('.','')}"
+    root = "author_reading" if author else "external_review"
+    folder=project/".wf"/root/f"{scope}-{reviewrounds.now().replace(':','').replace('.','')}"
     folder.mkdir(parents=True,exist_ok=False)
     try:
         for rel,digest in current.items():
@@ -115,6 +145,17 @@ def export(project,scope,words):
                 if _sha256(destination)!=digest: raise ValueError("Reading snapshot drifted while copying")
             if _sha256(project/rel)!=digest: raise ValueError("Reader source changed while copying")
             destination.chmod(destination.stat().st_mode & ~stat.S_IWUSR)
+        if author:
+            if reviewrounds.inputs(project,scope) != record["after"] or reviewrounds.latest(project,scope) != record:
+                raise ValueError("Manuscript round changed while rendering the author copy")
+            proof = dict(round=record["id"], folder=folder.relative_to(project).as_posix(),
+                         files={rel:_sha256(folder/rel) for rel in current})
+            if record.get("author_copy"):
+                proof["reissued_because"] = words.strip()
+            record["author_copy"] = proof
+            verify_author_copy(project,record)
+            reviewrounds.save(project,record)
+            return folder
         changes=record.get("changes",[])
         detail="\n".join(f"- {rel}: {why}" for rel,why in changes)
         if len(detail)>2500: detail="Changes are recorded in the workflow round; ask for the specific affected section.\n"+"\n".join(f"- {r}" for r,_ in changes)

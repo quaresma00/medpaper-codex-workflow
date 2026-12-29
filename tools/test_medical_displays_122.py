@@ -95,7 +95,7 @@ class MedicalDisplaysTests(unittest.TestCase):
     def svg(self,body):
         return self.text("figure.svg",'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">'+body+'</svg>')
     def test_title_letters_are_not_panel_tags_and_bottom_tags_fail(self):
-        entry={"panels":["A","B"],"panel_layout":{"columns":1}}
+        entry={"panels":["A","B"],"panel_layout":{"columns":1,"bounds":[[0,0,1,.5],[0,.5,1,1]]}}
         svg=self.svg('<text x="10" y="10">A Clinical endpoint</text><text x="10" y="210">B Laboratory findings</text>')
         self.assertTrue(panel_problems(svg,entry))
         svg=self.svg('<text x="390" y="190">A</text><text x="390" y="390">B</text>')

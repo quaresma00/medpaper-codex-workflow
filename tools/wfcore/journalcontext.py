@@ -48,6 +48,31 @@ def enabled(project):
     return bool(state.is_file() and json.loads(state.read_text(encoding="utf-8")).get("journal_context_required"))
 
 
+def selection_request(state, freeze, *, words=None, action=None):
+    """Separate a scientific approval from the author's actual selection request."""
+    from .state import version_tuple
+    if words is None and version_tuple(str(state.data.get("engine_pin", "0"))) < (1,39,0):
+        return
+    if state.current != "S20_journal":
+        raise ValueError("Start journal selection only at S20. Transfers require a sealed journal-switch revision")
+    review = (freeze or {}).get("review_round_id")
+    key = "journal_selection_requested"
+    if not review:
+        raise ValueError("Use the current approved scientific review round for journal selection")
+    if words is not None:
+        if (action not in {"search","target"} or not words.strip()
+                or re.search(r"(?i)(?:不要|暂缓|停止|不用|先不|不准|别)(?:开始|进行|帮我)?选刊|(?:do not|don't|stop) (?:search|select|look)",words)
+                or words.strip().rstrip("。.!！").strip().casefold() in {
+                "我确认这一版", "继续", "确认", "ok", "yes", "continue"}):
+            raise ValueError("Record the actual separate journal request. Manuscript confirmation alone is insufficient")
+        state.record_decision(key, f"{review}/{action}", words)
+    decision = state.decision(key) or {}
+    if (decision.get("value") not in {f"{review}/search",f"{review}/target"} or
+            decision.get("stage") != state.current or not decision.get("rationale")):
+        raise ValueError("Wait for an explicit request, then use journal.py select --action search|target --words. No submission is authorized")
+    return {"review":review, "selection_requested":True, "submission_authorized":False}
+
+
 def begin(project: Path, target: dict, *, revision_item=None) -> dict:
     """Archive task-managed journal files before installing a freshly chosen target.
 
@@ -64,6 +89,11 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
     old = load(project, CONTEXT) if (project/CONTEXT).is_file() else None
     if old and old.get("identity") == ident:
         return current(project)  # Idempotent resume preserves author edits and actual guide captures.
+    state = State(project)
+    if state.exists():
+        state.load()
+        if not (revision and state.current == "S24_package_human_review"):
+            selection_request(state, freeze)
     switch = None
     if revision:
         from .journalrevision import select_switch

@@ -16,6 +16,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--project",type=Path)
     subs=parser.add_subparsers(dest="command",required=True)
+    from wfcore.argtext import add
+    select=subs.add_parser("select",help="record the author's explicit request to research journals or use a named target")
+    select.add_argument("--action",required=True,choices=["search","target"],help="The actual instruction to search or use a named journal")
+    add(select,"--words",required=True)
     begin=subs.add_parser("begin",help="new confirmed target; preserve old attempt and accepted science")
     begin.add_argument("--target-file",required=True,type=Path)
     begin.add_argument("--revision-item",help="exact pending journal switch item if several are eligible")
@@ -58,7 +62,14 @@ def main():
     review.add_argument("--render",required=True);review.add_argument("--observation-file",required=True,type=Path)
     args=parser.parse_args();project=args.project.resolve() if args.project else Path(os.environ.get("MEDPAPER_PROJECT") or paths.project_dir()).resolve()
     try:
-        if args.command=="begin": result=jc.begin(project,json.loads(args.target_file.read_text(encoding="utf-8-sig")),revision_item=args.revision_item)
+        if args.command=="select":
+            from wfcore.state import State
+            from wfcore.scientificfreeze import verify
+            ok, problems, freeze = verify(project)
+            if not ok:
+                raise ValueError("Verify the scientific master first: " + "; ".join(problems[:3]))
+            result=jc.selection_request(State(project).load(),freeze,words=args.words,action=args.action)
+        elif args.command=="begin": result=jc.begin(project,json.loads(args.target_file.read_text(encoding="utf-8-sig")),revision_item=args.revision_item)
         elif args.command in {"fetch","register"}:
             result=guides.capture(project,args.url,file=getattr(args,"file",None),mode=getattr(args,"mode","auto"),why=getattr(args,"why",""),retrieved_at=getattr(args,"retrieved_at",None),source_kind=getattr(args,"source_kind","guide"))
         elif args.command=="csl": result=guides.fetch_csl(project,args.id)

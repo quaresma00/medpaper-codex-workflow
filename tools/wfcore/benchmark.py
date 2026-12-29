@@ -126,6 +126,7 @@ def protected_plan(doc):
     # Preserve historical plan hashes byte-for-byte when the new fields were absent.
     for field in ("comparator_selection", "closest_citekey"):
         if field in doc: result[field] = doc[field]
+    if "floor_source" in references: result["references"]["floor_source"] = references["floor_source"]
     if "library_floor" in references: result["references"]["library_floor"] = references["library_floor"]
     for original, fixed in zip(doc.get("comparators", []), result["comparators"]):
         if "published_at" in original: fixed["published_at"] = original["published_at"]

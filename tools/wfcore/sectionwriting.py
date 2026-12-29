@@ -124,6 +124,26 @@ def begin(project, section, sources, *, scientific_reset=False):
         if not any(item.get("change_type")=="scientific" and
                    (rel in item.get("affected_sources",[]) or rel in (revision or {}).get("rebuild_files",[])) for item in items):
             raise ValueError("Reset an unfinished baseline only inside the section's actual scientific revision")
+    prior = old.get("parameters", {})
+    restore = None
+    if old.get("tool")==TOOL and prior.get("status")=="accepted" and old.get("sha256") != _sha256(path):
+        from .earlyreview import current_policy
+        if State(project).exists() and current_policy(project):
+            from .revision import active
+            revision = active(project) or {}
+            scope = any(item.get("change_type")=="scientific" and
+                        (rel in item.get("affected_sources",[]) or rel in revision.get("rebuild_files",[]))
+                        for item in revision.get("items",[]))
+            from .rebuildhistory import revisiting
+            if revisiting(State(project).load(), SECTIONS[Path(rel).stem]):
+                pass  # Authorized stage rebuild, prior accepted digest retained below.
+            elif scientific_reset:
+                if not (scope and revision.get("baseline",{}).get(rel) == old.get("sha256")):
+                    raise ValueError("Scientific correction requires a scoped batch started on the accepted section")
+            else:
+                restore = prior.get("accepted_baseline")
+                if not restore or restore.get("original_sha256") != old.get("sha256"):
+                    raise ValueError("Restore the last accepted section before beginning a new edit")
     source_paths=_source_paths(project,sources)
     if path in source_paths: raise ValueError("The section is the output; declare its actual factual reading sources")
     if rel==section_path("introduction"):
@@ -135,8 +155,13 @@ def begin(project, section, sources, *, scientific_reset=False):
                 source_paths.append(comparator)
     parameters={"schema":2,"status":"editing","original_sha256":_sha256(path),"facts_before":facts(text),
                 "paragraph_sha256":_fingerprints(text)}
+    if restore:
+        parameters.update(restore)
+        parameters["prior_edit_detected"] = True
+    if prior.get("status")=="accepted":
+        parameters["prior_accepted_sha256"] = old.get("sha256")
     buildproof.record(project,path,[*source_paths,Path(__file__)],entrypoints=source_paths,tool=TOOL,parameters=parameters)
-    return {"section":rel,"status":"editing"}
+    return {"section":rel,"status":"editing","restored_accepted_baseline": bool(restore)}
 
 
 def _specific(value):
@@ -264,6 +289,9 @@ def accept(project,section,review):
     row.update(sha256=_sha256(path),content_sha256=buildproof.content_digest(path))
     row["parameters"]={**params,"status":"accepted","review":{key:review[key] for key in ("quote","clinical_reading","fact_readback")},
                        "retained_wording":{f["id"]:resolutions[f["id"]] for f in findings}}
+    # Preserve the actual accepted facts and paragraph positions, never a second prose copy.
+    row["parameters"]["accepted_baseline"] = {"original_sha256":row["sha256"],
+        "facts_before":facts(text),"paragraph_sha256":_fingerprints(text)}
     if equivalence: row["parameters"]["wording_equivalence"]=equivalence
     rows[rel]=row;atomic_json(project/buildproof.RECEIPTS,rows)
     return {"section":rel,"status":"accepted","actual_source_files":len(buildproof.project_inputs(project,row))}

@@ -254,8 +254,14 @@ def scope_problems(project: Path, revision: dict, files: dict | None = None, *, 
 def plan_scope(project: Path, pipeline, revision: dict) -> None:
     from .dependencies import closure
     sources = sorted({rel.replace("\\", "/") for item in revision["items"] for rel in item["affected_sources"]})
+    assembly = revision["review_stage"] == "S17_assemble"
+    later_outputs = {rel for stage in pipeline.stages_after("S17_assemble") for rel in stage.outputs} if assembly else set()
+    forbidden = {r.casefold() for r in later_outputs} | {"07_manuscript/full_manuscript.md"}
     for rel in sources:
-        _safe_path(project, rel)
+        normalized, _ = _safe_path(project, rel)
+        if assembly and (rel != normalized or rel.casefold().startswith(("00_input/", "08_submission/"))
+                         or rel.casefold() in forbidden):
+            raise ValueError("At S17 name the actual pre-review source. Reassemble the complete paper from its sections.")
         if rel.startswith("08_submission/journal_archives/"):
             raise ValueError("journal archives are immutable; edit the current submission source")
     narrative_notes = ("03_analysis/notes.md" in sources and all(discussion_wording_item(item)
@@ -284,8 +290,10 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
         rebuild.update(output for sid in ("S20_journal", "S21_authors", "S22_polish", "S23_package")
                        for output in pipeline.stage(sid).outputs if output.startswith("08_submission/"))
     # Never automatically rewrite a journal layer while scientific approval is pending.
-    if revision["review_stage"] == "S19_human_review":
+    if assembly or revision["review_stage"] == "S19_human_review":
         rebuild = {r for r in rebuild if not r.startswith("08_submission/")}
+    if assembly:
+        rebuild.difference_update(later_outputs)
     stages = {item["owning_stage"] for item in revision["items"]}
     if any(r.startswith("03_analysis/") or r in {"01_protocol/protocol_final.md", "01_protocol/analysis_contract.json"} for r in validity_sources):
         stages.add("S06_protocol_final")
@@ -299,10 +307,15 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
         stages.add("S23_package")
     if set(rebuild) & {"08_submission/integration/full_manuscript.md", "08_submission/integration/supplementary_methods.md"}:
         stages.add("S22_polish")
+    # The shared ledger is also an output of Results and tables. Regenerating
+    # manuscript bindings at assembly must not grant table-builder permissions.
+    # Keep the ledger consumers' actual numeric checks below.
+    shared = "07_manuscript/claim_bindings.json"
+    binding_consumer = assembly and shared in rebuild and shared not in sources
     for stage in pipeline.stages:
         if stage.id in {"S18_independent_review", "S19_human_review", "S24_package_human_review", "S25_submission_audit"}:
             continue
-        if set(stage.outputs) & rebuild:
+        if (set(stage.outputs) & rebuild) - ({shared} if binding_consumer else set()):
             stages.add(stage.id)
     if any(r.startswith("07_manuscript/") for r in rebuild):
         stages.add("S17_assemble")
@@ -317,6 +330,22 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
             stages.add("S12_reconcile")
     stages.discard(revision["review_stage"])
     stages.update(revision.get("extra_validation_stages", []))
+    if assembly:
+        # Initial assembly has owners on both sides of S12. A Discussion edit
+        # retains the earlier verdict only when its actual inputs still verify.
+        from .earlyreview import ASSEMBLY_SECTIONS
+        if (set(sources) & ASSEMBLY_SECTIONS.keys() or any(r.startswith(
+                ("01_protocol/", "02_data/", "03_analysis/", "04_tables/", "05_figures/"))
+                for r in validity_sources)):
+            stages.add("S12_reconcile")
+        if any(r.startswith("02_data/") for r in validity_sources):
+            stages.add("S04_data")
+        if any(r.startswith(("02_data/", "03_analysis/")) for r in validity_sources):
+            stages.add("S05_analysis")
+        stages.add("S17_assemble")
+        if any(pipeline.stage(sid).index > pipeline.stage("S17_assemble").index for sid in stages):
+            raise ValueError("An assembly correction cannot authorize a future review or package stage")
+        revision["assembly_route"] = ("reviewed_science" if "S12_reconcile" in stages else "first_assembly")
     if early_checkpoint:
         # Early scientific corrections cannot demand a not-yet-written manuscript
         # or construct future publication assets just because they are consumers.
@@ -327,6 +356,11 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
         rebuild = {rel for rel in rebuild if (project/rel).exists() or rel in sources}
     # A copyedit owned by S19 still uses content checks, not S19's approval lifecycle.
     checks = []
+    if binding_consumer:
+        for sid in ("S10_tables", "S09_results", "S19_human_review"):
+            for spec in pipeline.stage(sid).gate:
+                if spec["check"] == "numbers_have_provenance":
+                    checks.append({"stage": "S17_assemble", "spec": spec})
     for sid in sorted(stages, key=lambda s: pipeline.stage(s).index):
         for spec in pipeline.stage(sid).gate:
             if spec["check"] in LIFECYCLE_CHECKS:
@@ -336,9 +370,9 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
             # Pristine means a first journal copy, not a revised integration layer.
             if spec["check"] == "journal_workspace_ready":
                 spec = {**spec, "require_pristine": False}
-            if not scientific_inputs and spec["check"] == "data_acquisition_complete":
+            if not assembly and not scientific_inputs and spec["check"] == "data_acquisition_complete":
                 continue  # Unplanned raw/manifest drift is still rejected by scope/signature checks.
-            if not scientific_inputs and spec["check"] == "writing_ready":
+            if not assembly and not scientific_inputs and spec["check"] == "writing_ready":
                 spec = {**spec, "reuse_analysis": True}
             checks.append({"stage": sid, "spec": spec})
     consistency = ("manuscript_structure", "assembly_matches_sources", "supplementary_methods_clean",
@@ -352,7 +386,7 @@ def plan_scope(project: Path, pipeline, revision: dict) -> None:
             if spec["check"] not in LIFECYCLE_CHECKS | {"outputs_exist", "md_sections", "decision_recorded"}:
                 checks.append({"stage": "S24_package_human_review", "spec": spec})
     unique = {json.dumps(row, sort_keys=True): row for row in checks}
-    if not scientific_inputs:
+    if not assembly and not scientific_inputs:
         unique={k:row for k,row in unique.items() if row["spec"]["check"]!="data_acquisition_complete"}
     controls = set()
     for stage, control in (("S07_artifacts", ".wf/benchmark_science_lock.json"),
@@ -423,6 +457,9 @@ def add_dependency(project: Path, pipeline, path: Path, revision: dict, source: 
         raise ValueError("a presentation dependency cannot authorize scientific input/result changes")
     if revision["review_stage"] in {"S24_package_human_review","S25_submission_audit"} and not output.startswith("08_submission/"):
         raise ValueError("journal dependency cannot authorize changing the scientific master")
+    if revision["review_stage"] == "S17_assemble" and (output.startswith(("00_input/", "08_submission/"))
+            or any(output in stage.outputs for stage in pipeline.stages_after("S17_assemble"))):
+        raise ValueError("An assembly correction cannot add a future review or submission output")
     row = {"input":source, "output":output, "why":why.strip()}
     edges = revision.setdefault("dependency_edges", [])
     if not any(e["input"] == source and e["output"] == output for e in edges):
@@ -453,7 +490,8 @@ def validate(project: Path, pipeline, state, revision: dict, *, check_identities
     checks.load_all()
     files = snapshot(project) if files is None else files
     problems = scope_problems(project, revision, files)
-    results = [Result(not problems, "revision_scope_unchanged", "; ".join(problems[:10]) or "unaffected files preserved")]
+    results = [Result(not problems, "revision_scope_unchanged",
+                      f"{len(problems)} issue(s): " + "; ".join(problems) if problems else "unaffected files preserved")]
     if problems:
         # Resolve the actual scope first; no expensive dependent check has passed yet.
         return results, input_signature(project, revision, files), files

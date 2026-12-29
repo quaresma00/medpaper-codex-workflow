@@ -4,6 +4,10 @@ Read `reference/r-first.md` when choosing implementation: processing may use Pyt
 R where its established package better fits the method. Record this in the existing protocol,
 without another approval stop or duplicate analysis.
 
+Where thresholds, dose or time windows drive classification across implementations,
+define interval_rules in analysis_contract.json before analysis. Include precision, open
+or closed endpoints and missingness. See reference/analysis-execution.md.
+
 ## Purpose
 Document the research question, analysis intentions and complete acquisition plan locally.
 Distinguish genuinely prospective plans from exploratory or already-inspected-data choices;

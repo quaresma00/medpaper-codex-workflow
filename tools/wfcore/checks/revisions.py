@@ -44,45 +44,44 @@ def _sha256(path) -> str:
 
 
 @check("revision_rounds_closed")
-def revision_rounds_closed(ctx: Ctx) -> Result:
+def revision_rounds_closed(ctx: Ctx, *, findings=None) -> Result:
+    from ..rebuildhistory import replacements
+    problems = findings if findings is not None else []
     active = ctx.state.data.get("active_revision_round")
     if active:
         try:
             active_payload = json.loads(
                 (ctx.state.dir / "revisions" / f"{active}.json").read_text(encoding="utf-8")
             )
-        except (OSError, json.JSONDecodeError) as exc:
-            return Result(False, "revision_rounds_closed", f"active round {active} is unreadable: {exc}")
-        if active_payload.get("schema_version") == 1 and active_payload.get("review_stage") != ctx.stage.id:
+        except (OSError, json.JSONDecodeError):
+            active_payload = {}
+        if isinstance(active_payload, dict) and active_payload.get("schema_version") == 1 and active_payload.get("review_stage") != ctx.stage.id:
             return Result(
                 True, "revision_rounds_closed",
                 f"revision round {active} is in transit to {active_payload.get('review_stage')}",
             )
-        return Result(
-            False, "revision_rounds_closed", f"revision round {active} is still active",
-            [
-                "Run tools/rework.py status; complete every atomic item and return through the normal gates.",
-                "At the review stage, mark final changed files/checks and run tools/rework.py close.",
-            ],
-        )
+        problems.append(f"revision round {active} is still active" if active_payload
+                        else f"active round {active} is unreadable")
     directory = ctx.state.dir / "revisions"
-    if not directory.exists():
+    rebuilt = replacements(ctx.state, problems)
+    if not directory.exists() and not problems:
         return Result(True, "revision_rounds_closed", "no revision rounds recorded")
-    problems = []
     count = 0
     latest_receipts: dict[str, tuple[str, str, dict]] = {}
     stage_indices = {stage.id: stage.index for stage in getattr(getattr(ctx, "pipeline", None), "stages", [])}
     current_index = stage_indices.get(ctx.state.current)
     checked_index = getattr(getattr(ctx, "stage", None), "index", None)
     locations = None
-    for path in sorted(directory.glob("R*.json")):
+    for path in sorted(directory.glob("R*.json"), key=lambda p: (len(p.stem), p.stem)):
+        if path.stem == active:
+            continue
         count += 1
         try:
             revision = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             problems.append(f"{path.name}: unreadable ({exc})")
             continue
-        if revision.get("schema_version") not in {1, 2} or revision.get("status") != "complete":
+        if not isinstance(revision, dict) or revision.get("schema_version") not in {1, 2} or revision.get("status") != "complete":
             problems.append(f"{path.name}: not a completed supported revision round")
             continue
         checkpoint = revision.get("review_stage")
@@ -123,7 +122,9 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
 
         if revision.get("schema_version") == 2:
             proof = revision.get("validation", {})
-            if not proof.get("ok") or not proof.get("input_signature") or not proof.get("results"):
+            if (not proof.get("ok") or not proof.get("input_signature") or not proof.get("results")
+                    or any(not isinstance(r, dict) or not r.get("ok") and r.get("severity") != "warn"
+                           for r in proof["results"])):
                 problems.append(f"{path.name}: no actual scoped-check evidence")
             for rel, expected in proof.get("artifact_hashes", {}).items():
                 retain(rel, "scoped validation", {"path":rel, "sha256":expected,
@@ -172,18 +173,26 @@ def revision_rounds_closed(ctx: Ctx) -> Result:
                 # Keep every old receipt as history, but compare the working tree only
                 # with the newest receipt at a checkpoint still in force.
                 retain(str(rel), item_id, receipt)
+    replaced = 0
     for rel, (round_name, item_id, expected) in latest_receipts.items():
         source = ctx.project / rel
         if isinstance(expected, dict) and expected.get("deleted"):
             if source.exists(): problems.append(f"{round_name}/{item_id}: deleted source reappeared ({rel})")
             continue
+        replacement = rebuilt.get((round_name, rel))
+        if replacement:
+            expected = replacement
+            item_id += f" via {replacement['owner']}"
+            replaced += 1
         if not source.is_file():
             problems.append(f"{round_name}/{item_id}: changed source missing ({rel})")
         elif not (holds(ctx.project, expected) if isinstance(expected,dict) else _sha256(source).casefold() == expected.casefold()):
             problems.append(f"{round_name}/{item_id}: changed source drifted after latest closure ({rel})")
     if problems:
-        return Result(False, "revision_rounds_closed", "; ".join(problems[:8]))
-    return Result(True, "revision_rounds_closed", f"{count} revision round(s) closed with source hashes and validations")
+        return Result(False, "revision_rounds_closed", f"{len(problems)} issue(s): " + "; ".join(problems),
+                      ["Run tools/rework.py verify for a read-only inventory. Complete active items through their owner checks."])
+    return Result(True, "revision_rounds_closed", f"{count} revision round(s) closed with source hashes and validations"
+                  + (f"; {replaced} receipt(s) revalidated by reopened owners" if replaced else ""))
 
 
 @check("manuscript_review_package_current")

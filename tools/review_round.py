@@ -13,7 +13,7 @@ from wfcore.state import State
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["start", "prepare-revalidation", "ingest", "attach", "close", "decide", "status", "reader-copies", "restart", "export"])
+    parser.add_argument("command", choices=["start", "prepare-revalidation", "ingest", "attach", "close", "decide", "status", "reader-copies", "restart", "export", "present"])
     parser.add_argument("--project", type=Path)
     parser.add_argument("--scope", choices=list(rounds.SCOPES), required=True)
     mode=parser.add_mutually_exclusive_group()
@@ -93,6 +93,12 @@ def main() -> int:
             if not args.why or len(args.why.strip())<8: raise ValueError("Extra reader copies require the actual explicit request in --why; they are not default deliverables")
             print(json.dumps(rounds.reader_copies(project, rounds.inputs(project, args.scope),
                                                   f".wf/review_copies/{args.scope}"), ensure_ascii=False, indent=2))
+            return 0
+        elif args.command == "present":
+            if args.scope != "manuscript" or state.current != "S19_human_review":
+                raise ValueError("Present only the closed S19 manuscript")
+            from wfcore.reviewexport import export
+            print(export(project, args.scope, args.why or "", author=True))
             return 0
         elif args.command == "export":
             if not args.words or len(args.words.strip())<8: raise ValueError("Preserve the user's explicit request for an external reviewer copy in --words")

@@ -207,9 +207,11 @@ S09 verifies these current production bindings before Results. Use an overview p
 of changed/critical regions, not repeated full rendering of unchanged files. This adds no
 independent agent, human-approval stop or second report. S17/S23 medical acceptance remains.
 
-For multi-panel R figures declare `panels: [A,B,...]` and `panel_layout: {columns: N}`. Default
-equal grid cells locate standalone tags at each panel's outer upper-left margin. Irregular
-composition adds actual normalized `bounds: [[left,top,right,bottom],...]` in reading order.
+For multi-panel R figures declare `panels: [A,B,...]` and `panel_layout: {columns: N}`.
+Use measured panel rectangles from the current rendering device. A custom layout can provide
+actual normalized `bounds: [[left,top,right,bottom],...]` in reading order. If measurements
+are unavailable or coordinates transformed, check placement visually and record it under
+`layout_and_style`. Never assume equal cells or ignore shared titles and margins.
 The gate inspects the real SVG, not only metadata: "A Clinical outcome" as a facet title is
 not a panel tag. Managed R stores SVG under `05_figures/qc/<stem>.render.svg`. Use
 `medpaper_compose(panels,ncol=N)` to create independent tags; retain panel titles separately.

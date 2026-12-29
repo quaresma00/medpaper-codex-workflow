@@ -5,6 +5,10 @@ Complete the S07-seeded library according to the project's genuine argument need
 against source APIs. No universal total or chapter minimum substitutes for coverage.
 Everything the Introduction and Discussion say about the literature comes from here.
 
+Report actual distinct search PMIDs, verified articles, reading notes, located arguments
+and citations separately. Check the S07 lock's floor_origin before describing a minimum.
+Only author_request with the original words is an author requirement.
+
 ## Procedure
 1. Plan the coverage before searching. The library needs to support: the clinical problem
    and its burden, what is already known, the prior work this study extends, the

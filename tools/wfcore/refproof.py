@@ -191,7 +191,24 @@ def readable_source_errors(project: Path, entry: dict, source: dict | None = Non
     """
     if normalized_abstract((source if source is not None else entry).get("abstract")):
         return []
-    return ["no abstract: " + error for error in registered_fulltext_errors(project, entry)]
+    errors = registered_fulltext_errors(project, entry)
+    if not errors:
+        return []
+    from .sourcecomponent import MANIFEST, component
+    from .readiness import load
+    try:
+        rows = [r for r in load(project, MANIFEST)["retrievals"] if r.get("citekey")==entry.get("citekey")]
+        if len(rows)==1:
+            for item in rows[0].get("components", []):
+                if item.get("kind") in {"chapter", "author_manuscript"}:
+                    try:
+                        component(project,entry,rows[0],item["id"])
+                        return []
+                    except (OSError, KeyError, ValueError, TypeError) as exc:
+                        errors.append(str(exc))
+    except (OSError, KeyError, ValueError, TypeError, AttributeError):
+        pass  # Retain the failed registration diagnosis above.
+    return ["no abstract: " + error for error in errors]
 
 
 def registered_fulltext_errors(project: Path, entry: dict, *, retrievals=None) -> list[str]:

@@ -1,14 +1,16 @@
 # S20 - Choose a legitimate current SCIE journal and isolate its adaptation
 
-Capture title-page, authorship, ethics, consent, funding, disclosure, data/code and linked
-policies. Run `tools/journal.py declarations`. Map each clause, location and actual count
-scope before seal. For public data check source policy and same-journal papers. Use
-`check.fact_scope` to separate collection, reuse and local decisions. Repeat on transfer.
+Before searching, record the author's explicit journal request with
+`tools/journal.py select --action search|target --words "<actual request>"` on v1.39. Reuse prior explicit
+instructions. Manuscript approval alone grants neither selection nor submission.
 
-Use `reference/journal-adaptation.md` for this stage and later journal switches. After the
-user chooses the target, begin its exact journal/article/initial-or-revision context, capture
-complete official sources, map atomic clauses in existing requirements, seal and then
-initialize integration. Old guide/style/configuration must not enter a new attempt.
+Run `tools/journal.py declarations`. Map every policy, location and count scope.
+Check public source policy and same-journal papers. Use `check.fact_scope` to separate
+collection, reuse and local decisions. Repeat on transfer.
+
+Use `reference/journal-adaptation.md`. After target choice, start a fresh journal,
+article-type and submission-stage context. Capture official sources, map clauses,
+seal and initialize integration. Never carry old rules into a transfer.
 Read the complete official guide and relevant linked rules in the native browser first.
 For observed login/CAPTCHA use a visible `journal.py browser-handoff`, then capture real
 content. Check accessible current portal fields/upload slots too; explicit guide/portal

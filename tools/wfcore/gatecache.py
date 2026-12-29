@@ -94,6 +94,16 @@ class Receipts:
         if spec["check"] in {"medical_benchmark", "literature_coverage", "executor_acceptance"}:
             from .maturity import enabled
             if enabled(self.project) and spec.get("layer", "science") == "science":
+                lock_path = self.project / ".wf/benchmark_science_lock.json"
+                if lock_path.is_file():
+                    origin = json.loads(lock_path.read_text(encoding="utf-8")).get("floor_origin", {})
+                    if origin.get("kind") == "author_request":
+                        patterns.append(origin["path"])
+                manifest = self.project / "06_refs/fulltext/retrieval_manifest.json"
+                if manifest.is_file():
+                    parsed = json.loads(manifest.read_text(encoding="utf-8"))
+                    patterns.extend(item["fulltext"] for r in parsed.get("retrievals", [])
+                                    for item in r.get("components", []))
                 patterns.extend(("06_refs/usage.json", "06_refs/deepread/deepread_index.json", "01_protocol/feasibility.md", ".wf/benchmark_science_lock.json",
                                  "06_refs/cache/scan_manifest.json", "06_refs/cache/esearch*.json",
                                  "06_refs/cache/efetch*.xml", "06_refs/fulltext/*"))

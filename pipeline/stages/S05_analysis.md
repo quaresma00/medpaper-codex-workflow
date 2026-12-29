@@ -5,6 +5,9 @@ Python/R writer, with every complete input/config/helper declared. Execute via t
 runner, then replay only converged reportable outputs. Do not repeat all analyses for a
 wording/formatting revision or create hand-written execution/verification metadata.
 
+For shared cutoffs each real producer must consume the same contract and export
+boundary_probes using its actual classifier. Resolve any differences before reporting.
+
 Read `reference/numeric-claims.md` before result exports. Export reportable findings with
 their actual clinical context and named values from executed code; never retrofit invented
 results to satisfy a writing gate. When estimating a genuine between-group contrast, label

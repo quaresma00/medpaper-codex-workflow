@@ -33,11 +33,18 @@ def snapshot(project: Path) -> dict[str, str]:
     return files
 
 
+def differences(before, current):
+    return {k: sorted(v) for k, v in {
+        "added": current.keys() - before.keys(), "removed": before.keys() - current.keys(),
+        "modified": {p for p in before.keys() & current.keys() if before[p] != current[p]}
+    }.items() if v}
+
+
 def verify(project: Path, before: dict[str, str]) -> None:
-    current = snapshot(project)
-    drift = sorted(p for p in set(before) | set(current) if before.get(p) != current.get(p))
+    drift = differences(before, snapshot(project))
     if drift:
-        raise ValueError("Files changed during independent reading; restart or prepare current revalidation: " + ", ".join(drift[:8]))
+        detail = " | ".join(f"{k} ({len(v)}): {', '.join(v[:8])}" for k,v in drift.items())
+        raise ValueError("Files changed during independent reading; restart or prepare current revalidation: " + detail)
 
 
 def extract(raw: str) -> str:

@@ -12,8 +12,16 @@ to keep writing. Correct only affected owners and obtain actual independent delt
 After each section draft, including Abstract, use `section_writing.py begin/accept` as in
 `reference/medical-writing.md`. The assembler refuses missing current section acceptance.
 At assembly read continuity, terminology, repetitions and cross-references; do not perform
-a second wholesale rewrite of already polished sections. A local defect returns only its
-true section/source and dependants through the existing revision batch.
+a second wholesale rewrite of already polished sections.
+
+For a defect in an accepted source, stay at S17. Follow `reference/rework-routing.md`.
+Run `tools/rework.py preview --plan <plan.json>` then `batch --plan <plan.json> --sealed`
+for an authorized correction. Record your own finding as `feedback_origin=executor`.
+For `first_assembly`, fix the actual component (e.g. Discussion and its evidence), renew
+its medical reading and reassemble. For `reviewed_science`, also run the affected S12
+checks and obtain a focused independent reading if the reviewed science changed. Never
+edit the assembled file directly or assume an old GO covers new scientific content.
+Close the checked batch before advance. An approved frozen draft stays on its review route.
 Measure the assembled text with `tools/manuscript/benchmark.py metrics`. Read the
 closest comparator against the current paper before accepting the original plan.
 For each `attention` key, resolve a real gap or carry forward one evidence-specific

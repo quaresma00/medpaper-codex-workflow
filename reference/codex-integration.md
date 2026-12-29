@@ -92,8 +92,8 @@ sources; revalidate the affected references and dependants through that revision
 Never hand-edit identifiers, weaken the identity check, or set `verified` to true.
 
 For full text, prefer verified public/author-repository and configured authorized routes;
-do not stop at the first failed OA lookup. Use available scansci-pdf sources, including this
-user's explicitly selected Sci-Hub route, with actual source/identity checks. This does not
+do not stop at the first failed OA lookup. Use available scansci-pdf sources only within
+the actual current access rights. A template or a previous project cannot
 authorize installing Tor/proxies, bypassing account authentication or capturing credentials.
 Use the bounded exposed download API rather than auto-setup/smart tools that silently change
 networking. Browser login/cookies need actual consent and never enter project files or logs.

@@ -70,51 +70,109 @@ def flat_labels(labels: list[str]) -> list[str]:
             for key, n in prefixes.items() if n >= 3]
 
 
-def panel_problems(svg: Path, entry: dict) -> list[str]:
+def _rendered_entry(project, entry, svg):
+    """Prefer measured patchwork viewports bound to this exact render."""
+    from .readiness import load
+    audit=svg.with_name(svg.name.removesuffix(".render.svg")+".artist.json")
+    if not audit.is_file(): return entry
+    record=load(project,audit.relative_to(project).as_posix())
+    bounds=record.get("runtime",{}).get("panel_bounds")
+    if bounds is None: return entry
+    meta=svg.with_name(svg.name.removesuffix(".render.svg")+".rmeta.json")
+    for file in (svg,meta,project/entry["file"]):
+        rel=file.relative_to(project).as_posix()
+        if not file.is_file() or record.get("render_hashes",{}).get(rel)!=_sha256(file):
+            raise ValueError(f"{entry['id']}: measured panel layout is not bound to this render")
+    if load(project,meta.relative_to(project).as_posix()).get("panel_bounds")!=bounds:
+        raise ValueError(f"{entry['id']}: panel bounds differ from the rendering metadata")
+    return {**entry,"panel_layout":{**entry.get("panel_layout",{}),"bounds":bounds}}
+
+
+def _inspect_panels(svg,entry):
+    from .medicalstyle import _svg_text_nodes
     labels = entry.get("panels", [])
-    if len(labels) < 2: return []
+    if len(labels) < 2: return [],set(),[]
     if not all(isinstance(x, str) and re.fullmatch(r"[A-Z]", x) for x in labels) or len(set(labels)) != len(labels):
-        return ["Multiplot panels need unique standalone uppercase letters in reading order"]
+        return ["Multiplot panels need unique standalone uppercase letters in reading order"],set(),[]
     try:
         root = ET.fromstring(svg.read_bytes())
-        canvas = [float(x) for x in root.attrib.get("viewBox", "").split()]
+        canvas = ([float(x) for x in re.split(r"[\s,]+",root.attrib["viewBox"].strip())]
+                  if "viewBox" in root.attrib else None)
     except (ET.ParseError, ValueError) as exc:
         raise ValueError("Invalid actual SVG for panel-tag inspection") from exc
-    if len(canvas)!=4 or not all(math.isfinite(x) for x in canvas) or min(canvas[2:])<=0:
+    if canvas is not None and (len(canvas)!=4 or not all(math.isfinite(x) for x in canvas) or min(canvas[2:])<=0):
         raise ValueError("Actual SVG needs a finite positive viewBox for panel-tag inspection")
-    width, height = canvas[2:]
-    texts = [("".join(n.itertext()).strip(), n) for n in root.iter() if n.tag.split("}")[-1] == "text"]
+    if canvas is not None: x0,y0,width,height=canvas
+    texts=_svg_text_nodes(root)
     layout = entry.get("panel_layout", {})
     cols = layout.get("columns")
     if type(cols) is not int or not 1 <= cols <= len(labels):
-        return ["Record panel_layout.columns for the actual composition; keep letters separate from facet titles"]
+        return ["Record panel_layout.columns for the actual composition; keep letters separate from facet titles"],set(),[]
     bounds = layout.get("bounds")
-    if bounds is None:
-        rows = math.ceil(len(labels) / cols)
-        bounds = [[(i % cols)/cols, (i//cols)/rows, (i%cols+1)/cols, (i//cols+1)/rows] for i in range(len(labels))]
-    if (not isinstance(bounds, list) or len(bounds) != len(labels) or any(not isinstance(b, list) or len(b) != 4
+    if bounds is not None and (not isinstance(bounds, list) or len(bounds) != len(labels) or any(not isinstance(b, list) or len(b) != 4
             or any(type(v) not in (int, float) or not math.isfinite(v) for v in b)
             or not (0 <= b[0] < b[2] <= 1 and 0 <= b[1] < b[3] <= 1) for b in bounds)):
-        return ["panel_layout.bounds must give each actual panel's normalized [left,top,right,bottom] rectangle"]
-    problems = []
-    for letter, bound in zip(labels, bounds):
-        found = [node for value, node in texts if value == letter]
-        if len(found) != 1:
-            problems.append(f"{letter}: one independent panel tag is required; a letter embedded in a title is insufficient"); continue
-        node = found[0]
-        try:
-            x, y = float(node.attrib["x"])/width, float(node.attrib["y"])/height
-        except (KeyError, ValueError):
-            problems.append(f"{letter}: tag coordinates require actual visual resolution"); continue
-        if node.get("transform") or not (bound[0] <= x <= bound[0]+.20*(bound[2]-bound[0]) and
-                                          bound[1] <= y <= bound[1]+.20*(bound[3]-bound[1])):
+        return ["panel_layout.bounds must give each actual panel's normalized [left,top,right,bottom] rectangle"],set(),[]
+    problems,tags,visual=[],set(),[]
+    if not texts:
+        return [],tags,["No SVG text layer. Visually verify separate tags and placement on the actual render."]
+    if canvas is None:
+        bounds=None
+        visual.append("No SVG viewBox. Check each upper-left tag on the actual render visually.")
+    elif bounds is None:
+        visual.append("Panel bounds unavailable. Visually check each upper-left tag on the actual render.")
+    for index,letter in enumerate(labels):
+        found=[(loc,node,transformed) for loc,value,node,transformed in texts if value==letter]
+        if not found:
+            problems.append(f"{letter}: one independent panel tag is required; a letter embedded in a title is insufficient")
+            continue
+        if bounds is None:
+            if len(found)==1: tags.add(found[0][0])
+            else: visual.append(f"{letter}: distinguish the panel tag from repeated group labels visually.")
+            continue
+        left,top,right,bottom=bounds[index]
+        candidates=[]
+        unknown=False
+        for loc,node,transformed in found:
+            try:
+                x,y=(float(node.attrib["x"])-x0)/width,(float(node.attrib["y"])-y0)/height
+            except (KeyError,ValueError):
+                unknown=True
+                continue
+            if transformed or not math.isfinite(x) or not math.isfinite(y):
+                unknown=True
+                continue
+            if left<=x<=left+.20*(right-left) and top<=y<=top+.20*(bottom-top):
+                candidates.append(loc)
+        if len(candidates)==1:
+            tags.add(candidates[0])
+        elif unknown:
+            if len(found)==1: tags.add(found[0][0])
+            visual.append(f"{letter}: coordinates unavailable or transformed. Visually inspect the actual tag.")
+        elif not candidates:
             problems.append(f"{letter}: tag is not in its panel's upper-left margin; inspect the actual render")
+        else:
+            problems.append(f"{letter}: multiple possible panel tags in the same upper-left margin")
+    return problems,tags,visual
+
+
+def panel_tag_locations(project,svg,entry):
+    return _inspect_panels(svg,_rendered_entry(project,entry,svg))[1]
+
+
+def panel_problems(svg: Path, entry: dict) -> list[str]:
+    import warnings
+    problems,_,visual=_inspect_panels(svg,entry)
+    for message in visual:
+        warnings.warn(f"{svg.name}: {message}", stacklevel=2)
     return problems
 
 
 def production_problems(project: Path, kind: str) -> list[str]:
-    from . import readerfirst
+    from . import readerfirst, medicalstyle
     read_main = readerfirst.enabled(project)
+    check_wording = medicalstyle.production_wording_enabled(project)
+    workbooks = {}
     readings = {}
     plan = load(project, "01_protocol/artifact_plan.json")
     reviews = load(project, "01_protocol/display_review.json").get("final_reviews", {})
@@ -142,15 +200,15 @@ def production_problems(project: Path, kind: str) -> list[str]:
                     problems.append(f"{key}: duplicate of {readings[account]}. Read this display's actual comparison, unit and scope against its source")
                 readings[account] = key
             if row.get("verdict") != "PASS": problems.append(f"{key}: resolve real display defects before Results writing")
+            if check_wording:
+                problems.extend(medicalstyle.wording_problems(project,entry,row.get("visible_wording"),
+                                                             workbooks=workbooks,production=True))
             if kind == "table":
-                from openpyxl import load_workbook
-                book = load_workbook(path, read_only=True, data_only=True)
-                try:
-                    sheet = entry.get("sheet")
-                    if sheet not in book.sheetnames:
-                        problems.append(f"{key}: actual planned worksheet missing"); continue
-                    problems.extend(f"{key}: {p}" for p in flat_labels([r[0] for r in book[sheet].iter_rows(min_row=3, values_only=True) if r and r[0] is not None]))
-                finally: book.close()
+                _,cells=medicalstyle.display_surfaces(project,entry,workbooks=workbooks)
+                sheet=entry.get("sheet")
+                if sheet not in getattr(cells,"first_column",{}):
+                    problems.append(f"{key}: actual planned worksheet missing"); continue
+                problems.extend(f"{key}: {p}" for p in flat_labels(cells.first_column[sheet]))
             elif entry.get("renderer", "R").upper() == "R":
                 audit = project/"05_figures/qc"/(path.stem+".artist.json")
                 if audit.is_file():
@@ -163,5 +221,6 @@ def production_problems(project: Path, kind: str) -> list[str]:
                 if not sidecar.is_file():
                     problems.append(f"{key}: actual SVG needed for independent panel-tag inspection")
                 else:
-                    problems.extend(f"{key}: {p}" for p in panel_problems(sidecar, entry))
+                    measured = _rendered_entry(project,entry,sidecar)
+                    problems.extend(f"{key}: {p}" for p in panel_problems(sidecar, measured))
     return problems

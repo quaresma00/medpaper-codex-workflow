@@ -9,9 +9,11 @@ Generated from result JSONs by code, never retyped.
 
 Before acceptance read the actual title, headers, body and footnotes as a medical reader,
 including all supplementary tables. Use source-scoped clinical display labels, not dataframe
-column names or unexplained model/source codes. Keep the true units, denominator and summary
-type. Record one actual wording/location and clinical reading in the existing executor
-display finding; see `reference/medical-reader-presentation.md`. Do not add another report.
+column names or unexplained model/source codes. Preserve the units, denominator and summary.
+At first production reading, put the exact worksheet cell (`locator`), readable location
+(`reader_location`), `quote` and `clinical_reading` in the existing
+`display_review.json.final_reviews[ID].visible_wording`. Inspect all worksheets and confirm
+the heading distinguishes the planned comparison from its outcome.
 In each existing final reader explanation, distinguish the population in the column heading
 from actual row-specific denominators and explain any difference against the source.
 Verify that a missing value, an unmeasured outcome and an inestimable contrast stay distinct.
@@ -46,6 +48,10 @@ write_table(
    sets and analysis populations must match their actual models. S10 formats; it does not
    fit models, run add-on tests or calculate a missing percentage. Follow the optional R
    table route in `reference/r-first.md` only when it improves this project.
+   Human-readable text stays literal apart from typography. Map only intended internal
+   keys via `internal_cells` and declare identifier columns. Compare
+   `preview_table(spec, project)` with the intended clinical meaning before export.
+   See `reference/structural-quality.md` for the exact syntax. Export verifies saved text.
 2. Layout rules (enforced by the `tables_threeline` gate):
    - Row 1 is the title. Unruled.
    - Exactly three horizontal rules: above the header, below the header, below the last
@@ -61,10 +67,9 @@ write_table(
  "tables": [{"id": "Table 1", "file": "04_tables/main/Table1.xlsx", "sheet": "Table 1",
              "n_rows": 0, "source_results": ["03_analysis/results/baseline.json"]}]}
 ```
-4. Run it, then verify the structure rather than assuming:
+4. Run the builder and inspect the actual files before recording a verdict.
 ```
 .\.venv\Scripts\python.exe project/04_tables/code/build_tables.py
-.\.venv\Scripts\python.exe tools/wf.py check
 ```
    The builder must support selecting an affected workbook (for example `--only Table2`).
    A shared supplementary workbook is one rebuild unit; preserve the other sheets' values

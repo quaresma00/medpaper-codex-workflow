@@ -70,13 +70,16 @@ def variable_definitions(ctx):
     try:
         plan=load(ctx.project,"01_protocol/analysis_contract.json")
         from ..readiness import contract_problems
+        if "interval_rules" in plan:
+            from ..intervals import check as check_intervals
+            check_intervals(ctx.project, plan, produced=ctx.stage.id.startswith("S05"))
         problems=contract_problems(ctx.project,plan)
         if problems: raise ValueError("; ".join(problems[:6]))
         rows=plan.get("variable_definitions",[]); needed={"role","source_field","definition","unit","coding","time_window","missing_rule","source_locator"}
         if not rows: raise ValueError("Before analysis, record the variable-definition crosswalk in analysis_contract.json")
         if any(any(not str(r.get(k,"")).strip() for k in needed) for r in rows): raise ValueError("Each crosswalk row needs role, field, definition, units, coding, time, missing rule and actual source locator")
         if not {"eligibility","outcome"}.issubset({r["role"] for r in rows}): raise ValueError("Crosswalk must include eligibility and outcome definitions; explicitly address exposure/comparator applicability")
-    except (OSError,ValueError,TypeError) as exc: return Result(False,"variable_definitions",str(exc))
+    except (OSError,ValueError,TypeError,KeyError,AttributeError) as exc: return Result(False,"variable_definitions",str(exc))
     return Result(True,"variable_definitions",f"{len(rows)} explicit variable definitions; executor must compare each against source documentation")
 
 @check("statistical_reporting_plan")

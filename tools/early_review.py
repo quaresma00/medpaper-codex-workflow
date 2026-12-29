@@ -8,7 +8,7 @@ from wfcore import earlyreview,paths
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command",choices=("start","attach","resolve","check","status"))
+    parser.add_argument("command",choices=("start","restart","attach","resolve","check","status"))
     parser.add_argument("--project",type=Path)
     parser.add_argument("--executor-id",help="Actual current executor identity, not a fabricated reviewer")
     parser.add_argument("--report",type=Path,help="Complete actual independent reviewer Markdown reply")
@@ -17,20 +17,20 @@ def main():
     parser.add_argument("--revision-round",help="Actual completed scoped Rxxx correction, for resolve")
     parser.add_argument("--resolution",type=Path,help="JSON findings mapping plus optional hash-bound meaning_review, for resolve")
     args=parser.parse_args();project=(args.project or paths.project_dir()).resolve()
-    if (args.reconsider or args.why) and args.command!="start":
-        parser.error("--reconsider/--why are start-only controls; attachment still needs the actual independent report")
+    if (args.reconsider and args.command!="start") or (args.why and args.command not in ("start","restart")):
+        parser.error("Use --reconsider only on start. Use --why for reconsideration or interrupted review recovery")
     if (args.revision_round or args.resolution) and args.command!="resolve":
         parser.error("--revision-round/--resolution are resolve-only controls")
     try:
         from wfcore.engineintegrity import verify_engine
         verify_engine(Path(__file__).resolve().parents[1])
-        if args.command=="start":
+        if args.command in {"start","restart"}:
             from wfcore import maturity
             if maturity.enabled(project):
                 pending = maturity.reporting_problems(project, early=True)
                 if pending:
                     raise ValueError("; ".join(pending[:8]))
-            record=earlyreview.start(project,args.executor_id,reconsider=args.reconsider,why=args.why)
+            record=earlyreview.start(project,args.executor_id,reconsider=args.reconsider,why=args.why,restart=args.command=="restart")
             print(json.dumps({key:record.get(key) for key in ("id","input_schema","report_destination","reader_task","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},ensure_ascii=False,indent=2))
         elif args.command=="attach":
             if not args.report: raise ValueError("Supply the actual independent report")
@@ -44,7 +44,9 @@ def main():
                               "problems":earlyreview.verify(project)},ensure_ascii=False))
         elif args.command=="status":
             record=earlyreview.load(project,earlyreview.RECORD)
-            print(json.dumps({key:record.get(key) for key in ("id","verdict","marginal_analysis_value","report")},ensure_ascii=False))
+            if not record.get("report"):
+                record["pending_changes"] = earlyreview.pending_changes(project,record)
+            print(json.dumps({key:record.get(key) for key in ("id","verdict","marginal_analysis_value","report","pending_changes")},ensure_ascii=False))
         else:
             problems=earlyreview.verify(project)
             print(json.dumps({"ok":not problems,"problems":problems},ensure_ascii=False))

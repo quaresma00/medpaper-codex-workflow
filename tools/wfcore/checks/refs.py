@@ -545,6 +545,17 @@ def deepread_complete(ctx: Ctx) -> Result:
             problems.append(f"{ck}: missing library record and PMID")
         elif not record:
             problems.append(f"{ck}: no retrieval-manifest record")
+        elif item.get("component_id"):
+            from ..sourcecomponent import component
+            try:
+                selected = component(ctx.project, entry, record, item["component_id"])
+                if (selected["kind"] == "appendix" or item.get("fulltext") != selected["fulltext"]
+                        or item.get("access") != selected["access"]
+                        or str(item.get("pmid", entry["pmid"])) != str(entry["pmid"])
+                        or item.get("locator") != selected["locator"]):
+                    raise ValueError("Check the whole chapter or author version and exact locator. An appendix alone is insufficient")
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                problems.append(f"{ck}: {exc}")
         elif (not item.get("fulltext") or record.get("fulltext") != item["fulltext"]
               or str(item.get("pmid", entry["pmid"])) != str(entry["pmid"])
               or item.get("access", record.get("access")) != record.get("access")):

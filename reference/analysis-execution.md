@@ -1,5 +1,25 @@
 # Executed results and targeted reproduction
 
+## Shared clinical cutoffs
+
+Use `interval_rules` inside `01_protocol/analysis_contract.json` when several
+implementations apply an interval. Omit it when no such interval is used. Each row has
+a unique id, lower and/or upper, a boolean lower_closed or upper_closed for every bound,
+a positive step in the measured unit, missing (true, false or null) and outputs listing
+the actual consuming `03_analysis/results/*.json` files. Base step on the finest
+available measurement, not the printed rounding. Use one rule per precision if needed.
+
+The real Python and R producers read that same contract with their other inputs.
+Call `boundary_probes(rule, classify)` from tools/analysis/results.py or results.R
+with the very same scalar function used for classification, returning a boolean or
+missing value. Include its rows in the result payload as `boundary_probes[rule_id]`.
+Use the managed writer with the contract in inputs. S05 and readiness compare each
+consumer's actual output at every cutoff, one step below and above, and missing.
+Check the whole applicable population separately when implementations also differ in
+eligibility, preprocessing or unit conversion. Boundary probes alone cannot establish
+overall equivalence. A documented change of definition requires affected analyses to
+be recomputed before acceptance.
+
 Read at S05/S06 and when a scientific revision changes a result producer. Keep this
 infrastructure backstage; it is not a manuscript section or a reason to refit for labels.
 

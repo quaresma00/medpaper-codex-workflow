@@ -2419,7 +2419,11 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_maturity_138.py","clinical questions and traceable reporting across versions"),
+        for script,label in (("test_numeric_139.py","individual numeric occurrences and factual dimensions"),
+                             ("test_display_139.py","table labels, rendered text and panel geometry"),
+                             ("test_revision_139.py","validated rebuilds and scoped assembly revisions"),
+                             ("test_handoff_139.py","early review recovery, evidence, thresholds and author handoff"),
+                             ("test_maturity_138.py","clinical questions and traceable reporting across versions"),
                              ("test_assembly_138.py","reader assembly, formula evidence and focused re-review"),
                              ("test_metrics_138.py","post-assembly measurements and comparable scope"),
                              ("test_literaturereview_138.py","priority evidence, scarcity and protected pool requirements"),

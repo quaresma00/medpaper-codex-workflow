@@ -129,6 +129,10 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
         record.update(review_kind="author_package",schema_version=6,mode="author presentation",
                       presented_artifacts=current,findings=[],reports=[])
     if early_context: record["early_science_context"]=True
+    if scope=="manuscript" and version_tuple(pin)>=(1,39,0):
+        record["preapproval_required"] = True
+        record["revision_at_start"] = max((int(p.stem[1:]) for p in (project/".wf/revisions").glob("R*.json")
+                                           if p.stem[1:].isdigit()), default=0)
     if (scope=="manuscript" and version_tuple(pin)>=(1,35,0) and mode!="delta"
             and "07_manuscript/full_manuscript.md" in selection):
         record["clinical_reading_required"]=True
@@ -155,6 +159,8 @@ def restart(project: Path, scope: str, why: str) -> dict:
     record = latest(project, scope)
     if not record or len(why.strip()) < 8:
         raise ValueError("restart requires an existing round and a specific recovery reason")
+    if (record.get("user_decision") or {}).get("value") == "no_further_review":
+        raise ValueError("Preserve the approved review. Use a scoped correction for new changes")
     record["closed_at"] = record.get("closed_at") or now()
     record["user_decision"] = {"value": "abandoned", "words": why, "at": now()}
     record["recovery_reason"] = why
@@ -292,6 +298,24 @@ def _close_author_package(project,record,changes,kept,unresolved):
     return record
 
 
+def preapproval(project):
+    """Run the real S19 checks before asking the author. No simulated approval or freeze."""
+    from dataclasses import replace
+    from . import registry, gates
+    from .state import State
+    state = State(project).load()
+    if state.current != "S19_human_review":
+        raise ValueError("Present a scientific draft for approval only at S19")
+    pipeline = registry.load(state.config())
+    stage = pipeline.stage(state.current)
+    # The human summary is emitted by close itself, before the real reply.
+    deferred = {"outputs_exist", "md_sections", "review_round_approved", "scientific_master_frozen"}
+    ready = replace(stage, gate=[spec for spec in stage.gate if spec["check"] not in deferred])
+    failures = [r for r in gates.run_stage(pipeline,state,project,ready,reuse=True,record=True) if r.blocking]
+    if failures:
+        raise ValueError("S19 before author confirmation: " + " | ".join(f"{r.check}: {r.detail}" for r in failures))
+
+
 def close(project: Path, scope: str, changes: list, kept: list, unresolved: int = 0, author_decisions: dict | None = None, resolutions: dict | None = None) -> dict:
     record = latest(project, scope)
     if scope=="package": require_current(project)
@@ -333,6 +357,21 @@ def close(project: Path, scope: str, changes: list, kept: list, unresolved: int 
     if missing:
         raise ValueError("record each changed/removed review artifact: " + ", ".join(sorted(missing)))
     from .determinism import content_sha256
+    if scope=="manuscript" and record.get("preapproval_required"):
+        preapproval(project)
+        if inputs(project,scope) != current:
+            raise ValueError("Review sources changed during preapproval checks")
+        # Keep exact words in their original batch. Never recast a reviewer or executor as the author.
+        record["author_feedback"] = []
+        for path in sorted((project/".wf/revisions").glob("R*.json")):
+            if not path.stem[1:].isdigit() or int(path.stem[1:]) <= record.get("revision_at_start",0):
+                continue
+            batch = json.loads(path.read_text(encoding="utf-8"))
+            if batch.get("review_stage") != "S19_human_review" or batch.get("status") != "complete":
+                continue
+            for i, item in enumerate(batch.get("feedback_updates",[])):
+                if item.get("feedback_origin") == "author":
+                    record["author_feedback"].append(f"{path.stem}.json / feedback_updates[{i}]")
     record.update(after=current, closed_at=now(), changes=changes, kept=kept, unresolved=unresolved, author_decisions=author_decisions or {}, finding_resolutions=resolutions or {},
                   container_inputs={rel: content_sha256(project / rel) for rel in current})
     summary(project, record)
@@ -357,6 +396,9 @@ def decide(project: Path, scope: str, answer: str, words: str) -> dict:
     if scope=="package" and answer=="no_further_review":
         require_current(project)
     existing = record.get("user_decision")
+    if scope == "manuscript" and answer == "no_further_review" and not existing and record.get("author_copy"):
+        from .reviewexport import verify_author_copy
+        verify_author_copy(project, record)
     if existing:
         if existing.get("value") != answer or existing.get("words") != words:
             raise ValueError("An existing author answer cannot be replaced; start the correct review round")
@@ -412,6 +454,10 @@ def summary(project: Path, record: dict) -> None:
                "\n".join(f"- Changed {rel}: {why}" for rel, why in record["changes"]) or "No source correction required.",
                "\n".join(f"- Not adopted {key}: {why}" for key, why in record["kept"]) or "No unadopted findings.",
                json.dumps(record.get("user_decision"), ensure_ascii=False)]
+    if scope == "manuscript":
+        author = record.get("author_feedback")
+        content[2] = ("Author feedback in .wf/revisions/ " + ", ".join(author) if author else
+                      "No separate author request recorded in this review round.") + "\n\nExecutor corrections and reasons\n\n" + content[2]
     if scope == "package":
         content = [content[0], content[2] + "\n" + content[3],
                    f"Independent report: `{record['report']['path']}`; unresolved defects: {record.get('unresolved', 0)}",

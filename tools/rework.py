@@ -44,7 +44,7 @@ ROUTES = {
 
 ROUND_SCHEMA = 2
 REVIEW_STAGES = {"S12_reconcile", "S19_human_review", "S24_package_human_review", "S25_submission_audit"}
-PREPRODUCTION_CORRECTION_STAGES = {"S07_artifacts", "S08_methods", "S10_tables", "S11_figures"}
+PREPRODUCTION_CORRECTION_STAGES = {"S07_artifacts", "S08_methods", "S10_tables", "S11_figures", "S17_assemble"}
 
 # Only decisions whose evidence can be changed by the requested kind are invalidated in a
 # batch revision. Owner stages supply rules without resetting the stage tail.
@@ -164,6 +164,9 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
     if not isinstance(payload, dict):
         raise ValueError("revision plan must contain one JSON object")
     feedback = str(payload.get("feedback_verbatim", "")).strip()
+    origin = payload.get("feedback_origin", "unspecified")
+    if origin not in {"unspecified", "author", "independent_review", "executor"}:
+        raise ValueError("feedback_origin must distinguish author, independent_review or executor")
     interpretation = str(payload.get("interpretation", "")).strip()
     ambiguous = payload.get("ambiguous_or_requires_user_decision", [])
     if len(feedback) < 10:
@@ -238,6 +241,7 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
         })
     return {
         "feedback_verbatim": feedback,
+        "feedback_origin": origin,
         "feedback_sha256": _sha256_text(feedback),
         "interpretation": interpretation,
         "items": normalized,
@@ -255,19 +259,41 @@ def _clear_decisions(state: State, names: set[str]) -> list[str]:
     return removed
 
 
-def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str]) -> int:
+def _checkpoint(state):
+    from wfcore.rebuildhistory import freeze_expected, historical_freeze
+    from wfcore.scientificfreeze import FREEZE_REL
+    if state.current in REVIEW_STAGES:
+        return state.current
+    if state.current not in PREPRODUCTION_CORRECTION_STAGES:
+        raise ValueError("Start a scoped correction at an allowed production or review checkpoint")
+    if (state.decision("manuscript_human_reviewed")
+            or (((state.project / FREEZE_REL).exists() or freeze_expected(state)) and not historical_freeze(state))):
+        raise ValueError("A frozen manuscript requires its review checkpoint and approval-preserving route")
+    return state.current
+
+
+def _preview(record, *, duplicate=False) -> int:
+    print(json.dumps({"read_only": True, "duplicate": duplicate, "checkpoint": record["review_stage"],
+                      "owners": [i["owning_stage"] for i in record["items"]],
+                      "candidate_dependants": record["rebuild_files"],
+                      "validation_stages": record["validation_stages"],
+                      "assembly_route": record.get("assembly_route"),
+                      "scientific_items": [i["request"] for i in record["items"] if i["change_type"] == "scientific"],
+                      "meaning": "Planned scope only. Existing acceptance and authorization requirements still apply."},
+                     ensure_ascii=False))
+    return 0
+
+
+def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str], *, preview=False) -> int:
+    review_stage = _checkpoint(state)
     active = state.data.get("active_revision_round")
     if active:
         round_path, revision = _load_round(state)
         if revision.get("schema_version") != 2:
             raise ValueError("finish the existing legacy round before opening a scoped revision")
-        review_stage = revision["review_stage"]
+        if revision["review_stage"] != review_stage:
+            raise ValueError("Return to the active correction checkpoint before extending its scope")
     else:
-        early_correction = (state.current in PREPRODUCTION_CORRECTION_STAGES
-                            and not (project / "07_manuscript/scientific_master_freeze.json").exists())
-        if state.current not in REVIEW_STAGES and not early_correction:
-            raise ValueError("Start a scoped correction at an allowed production or review checkpoint")
-        review_stage = state.current
         round_id = _next_round_id(state)
         round_path = _round_path(state, round_id)
         revision = {
@@ -289,11 +315,17 @@ def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str]) -> int
     from wfcore.journalrevision import context_for_items, scoped_item
     context = context_for_items(project) if any(scoped_item(item) for item in plan["items"]) else {}
     context_id = context.get("context_id")
-    if "presentation_baseline" not in revision and (project / "07_manuscript/scientific_master_freeze.json").is_file():
+    if ("presentation_baseline" not in revision and review_stage in REVIEW_STAGES
+            and (project / "07_manuscript/scientific_master_freeze.json").is_file()):
+        from wfcore.rebuildhistory import historical_freeze
         from wfcore.presentationdelta import snapshot
-        revision["presentation_baseline"] = snapshot(project, revision["baseline"])
+        if not historical_freeze(state):
+            revision["presentation_baseline"] = snapshot(project, revision["baseline"])
     if any(update.get("feedback_sha256") == plan["feedback_sha256"] and update.get("journal_context_id") == context_id
+           and update.get("feedback_origin", "unspecified") == plan["feedback_origin"]
            for update in revision["feedback_updates"]):
+        if preview:
+            return _preview(revision, duplicate=True)
         print("identical feedback already recorded; no duplicate items or rebuild")
         if args.sealed and revision.get("status") == "collecting":
             return _seal_round(state, pipe, args.why or plan["feedback_verbatim"],getattr(args,"confirm_scientific_route",False))
@@ -311,6 +343,7 @@ def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str]) -> int
         revision["items"].append(item)
     revision["feedback_updates"].append({
         "at": _now(), "feedback_verbatim": plan["feedback_verbatim"],
+        "feedback_origin": plan["feedback_origin"], "item_ids": [i["id"] for i in plan["items"]],
         "feedback_sha256": plan["feedback_sha256"], "interpretation": plan["interpretation"],
         "journal_context_id": context_id,
     })
@@ -321,6 +354,8 @@ def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str]) -> int
     revision["updated_at"] = _now()
     revision.pop("validation", None)
     scoped.plan_scope(project, pipe, revision)
+    if preview:
+        return _preview(revision)
     _write_round(round_path, revision)
     state.data["active_revision_round"] = revision["round_id"]
     state.event("revision_round_opened" if not active else "revision_round_extended",
@@ -337,6 +372,8 @@ def _seal_round(state: State, pipe, why: str, confirm_scientific_route: bool = F
     if len(why.strip()) < 10:
         raise ValueError("seal requires the user's end-of-batch or apply-now instruction")
     round_path, revision = _load_round(state)
+    if revision.get("review_stage") == "S17_assemble" and _checkpoint(state) != revision["review_stage"]:
+        raise ValueError("Seal the correction at its assembly checkpoint")
     project = state.dir.parent
     if revision.get("schema_version") != 2:
         raise ValueError("legacy active round: finish its recorded work before opening a v1.6 scoped round; do not discard its evidence")
@@ -395,6 +432,30 @@ def _seal_round(state: State, pipe, why: str, confirm_scientific_route: bool = F
     print(f"current checkpoint: {state.current}; stage completion history preserved")
     print("run tools/rework.py status after context compaction; do not reread the full conversation")
     return 0
+
+
+def _cmd_verify(project, pipe, state):
+    """Read the existing receipts without creating or validating a new amendment."""
+    from wfcore.checks import Ctx
+    from wfcore.checks.revisions import revision_rounds_closed
+    from wfcore.rebuildhistory import freeze_expected, historical_freeze
+    from wfcore.scientificfreeze import FREEZE_REL, verify
+
+    problems = []
+    result = revision_rounds_closed(Ctx(pipe, state, project, pipe.stage(state.current), {}), findings=problems)
+    if not result.ok and not problems:
+        problems.append(result.detail)
+    frozen = "not_recorded"
+    if historical_freeze(state):
+        frozen = "previous_rebuild_version"
+    elif (project / FREEZE_REL).exists() or freeze_expected(state):
+        ok, errors, _ = verify(project)
+        frozen = "current" if ok else "invalid"
+        problems.extend(errors)
+    print(json.dumps({"read_only": True, "operation": "verification", "checkpoint": state.current,
+                      "revisions": result.detail if result.ok else "failed", "scientific_freeze": frozen,
+                      "blocker_count": len(problems), "blockers": problems}, ensure_ascii=False))
+    return 2 if problems else 0
 
 
 def _cmd_status(state: State, full: bool = False) -> int:
@@ -538,21 +599,32 @@ def _cmd_close(args, state: State) -> int:
         if revision.get("presentation_candidate") and (state.dir.parent/"08_submission/package_review_freeze.json").is_file():
             from wfcore.authorhandoff import require_current
             require_current(state.dir.parent)
+        unchanged = (not any(item.get("changed_files") for item in revision["items"])
+                     and not scoped.validated_deletions(revision)
+                     and all(revision["baseline"].get(rel) == observed.get(rel)
+                             for rel in checked.get("artifact_hashes", {})))
+        revision["operation"] = "verification" if unchanged else "correction"
     revision.update({"status": "complete", "completed_at": _now(), "completion_summary": args.summary.strip()})
     if state.current in {"S24_package_human_review", "S25_submission_audit"}:
         context_id = context_for_items(state.dir.parent).get("context_id")
         if context_id:
             revision["closed_journal_context_id"] = context_id
     _write_round(path, revision)
+    if revision.get("schema_version") == 2:
+        from wfcore.rebuildhistory import scoped_correction
+        scoped_correction(state, revision, path)
     state.data.pop("active_revision_round", None)
     state.save()
-    if revision.get("presentation_candidate"):
+    if revision.get("presentation_candidate") and revision.get("operation") != "verification":
         from wfcore.presentationdelta import commit
         commit(state.dir.parent, revision, args.summary.strip())
     state.event("revision_round_closed", revision["round_id"])
     state.add_note(f"[REVISION COMPLETE] {revision['round_id']}: {args.summary.strip()}", state.current)
     state.save()
-    print(f"closed {revision['round_id']}; " + ("presentation amendment validated; prior approval retained, report changes without another confirmation" if revision.get("presentation_candidate") else "user review may now continue"))
+    if revision.get("operation") == "verification":
+        print(f"closed {revision['round_id']}; verification only, no authored changes")
+    else:
+        print(f"closed {revision['round_id']}; " + ("presentation amendment validated; prior approval retained, report changes without another confirmation" if revision.get("presentation_candidate") else "user review may now continue"))
     return 0
 
 
@@ -564,9 +636,9 @@ def _cmd_finish(args, project, pipe, state):
     payload = json.loads(args.completion.read_text(encoding="utf-8"))
     path, record = _load_round(state)
     marks = completion_marks(project, record, payload)
-    report = preflight(project, state, record)
+    report = preflight(project, state, record, full=True)
     if report["blockers"]:
-        raise ValueError("Revision preflight blocked: " + "; ".join(report["blockers"]))
+        raise ValueError(f"Revision preflight blocked ({report['blocker_count']}): " + "; ".join(report["blockers"]))
     if args.meaning_review:
         record["meaning_review"] = json.loads(args.meaning_review.read_text(encoding="utf-8"))
         _write_round(path, record)
@@ -616,7 +688,7 @@ def main() -> int:
     kinds = sorted([*ROUTES, "manuscript-copyedit", "word-format-only"])
     parser = argparse.ArgumentParser(
         description="plan, route and persist user-requested medpaper revision rounds")
-    parser.add_argument("command", choices=["plan", "preview", "preflight", "finish", "classify", "start", "batch", "seal", "build", "status", "refresh", "depend", "mark", "close", "check", "supersede-journal"])
+    parser.add_argument("command", choices=["plan", "preview", "verify", "preflight", "finish", "classify", "start", "batch", "seal", "build", "status", "refresh", "depend", "mark", "close", "check", "supersede-journal"])
     parser.add_argument("--successor", help="current journal item replacing the obsolete request")
     parser.add_argument("--archive", help="exact journal archive to attribute a legacy unbound administrative item")
     parser.add_argument("--completion", type=Path, help="explicit executor per-item completion JSON for fail-fast finish")
@@ -647,6 +719,8 @@ def main() -> int:
         pipe = registry.load()
         state = State(project, pipe.layout.get("state_dir", ".wf")).load()
         pipe = registry.load(state.config())
+        if args.command == "verify":
+            return _cmd_verify(project, pipe, state)
         if args.command == "preflight":
             from wfcore.revisionservice import preflight
             _, record = _load_round(state)
@@ -659,13 +733,7 @@ def main() -> int:
             return _cmd_supersede_journal(args, project, pipe, state)
         if args.command=="preview":
             if not args.plan: raise ValueError("preview needs the proposed --plan; it never writes or invalidates state")
-            plan=_read_batch_plan(args.plan.resolve(),kinds,state.current,pipe)
-            record={"items":plan["items"],"review_stage":state.current,"baseline":scoped.snapshot(project),"baseline_documents":{}}
-            scoped.plan_scope(project,pipe,record)
-            print(json.dumps({"read_only":True,"owners":[i["owning_stage"] for i in record["items"]],
-                              "candidate_dependants":record["rebuild_files"],"scientific_items":[i["request"] for i in record["items"] if i["change_type"]=="scientific"],
-                              "meaning":"Planned scope, not a verdict about unmade edits. check classifies actual before/after bytes; no automatic scientific rewind."},ensure_ascii=False))
-            return 0
+            return _cmd_batch(args, project, pipe, state, kinds, preview=True)
         if args.command == "status":
             return _cmd_status(state, args.full)
         if args.command=="classify":

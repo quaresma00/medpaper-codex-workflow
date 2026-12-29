@@ -13,12 +13,14 @@ by hand, so every table in the paper is identical.
 """
 from __future__ import annotations
 
+import os
 import re
+import tempfile
 import textwrap
 from pathlib import Path
 
 try:
-    from openpyxl import Workbook
+    from openpyxl import Workbook, load_workbook
     from openpyxl.styles import Alignment, Border, Font, Side
     from openpyxl.utils import get_column_letter
 except ImportError as exc:  # pragma: no cover
@@ -37,7 +39,7 @@ MAX_FOOTNOTE_CHARS = 1500
 
 
 class TableSpec(dict):
-    """{sheet, title, header, rows, footnotes, align, col_widths}"""
+    """Optional internal_cells maps worksheet coordinates to key, scope and expected text."""
 
 
 def _check(spec: dict) -> None:
@@ -120,6 +122,8 @@ def _write_sheet(ws, spec: dict) -> None:
     for r, row in enumerate(rows, first_data):
         for c, value in enumerate(row, 1):
             cell = ws.cell(row=r, column=c, value=value)
+            if c in spec.get("_identifier_indices", ()) and isinstance(value, str):
+                cell.number_format = "@"
             cell.font = Font(name=BASE_FONT, size=BODY_PT)
             cell.alignment = Alignment(horizontal=align[c - 1], vertical="top", wrap_text=False)
         index = r-first_data
@@ -161,19 +165,93 @@ def _fit_merged_notes(ws, spec: dict) -> None:
         ws.row_dimensions[row].height = min(409,height)
 
 
+def preview_table(spec: dict, project: str | Path | None = None) -> dict:
+    """Resolve a source spec once, before sizing or export. Leave the source unchanged."""
+    from wfcore.journalspec import label_formatter
+    project = project or os.environ.get("MEDPAPER_PROJECT")
+    if project: project = Path(project)
+    format_label = label_formatter(project) if project else None
+    for name in ("sheet", "title", "header", "rows", "footnotes"):
+        if not spec.get(name): _check(spec)
+    ids = set()
+    for value in spec.get("identifier_columns") or []:
+        index = value if type(value) is int else spec["header"].index(value) if spec["header"].count(value)==1 else -1
+        if not 0 <= index < len(spec["header"]):
+            raise ValueError("identifier_columns uses unique header names or zero-based column indices")
+        ids.add(index + 1)
+    cells = spec.get("internal_cells", {})
+    if not isinstance(cells, dict): raise ValueError("internal_cells must map worksheet coordinates to key and expected label")
+    pending = cells.copy()
+
+    def visible(value, row, col, role):
+        coord = f"{get_column_letter(col)}{row}"
+        marked = coord in pending
+        declaration = pending.pop(coord, {})
+        if marked and (not project or not isinstance(value, str) or not isinstance(declaration, dict)
+                or set(declaration) - {"key","scope","expected"}
+                or any(not isinstance(v,str) or not v.strip() for v in declaration.values())
+                or not {"key","expected"} <= declaration.keys()):
+            raise ValueError(f"{spec['sheet']}!{coord}: declare a text cell, project, dictionary key, expected label and optional scope")
+        if not project or not isinstance(value,str): return value
+        try:
+            result = format_label(value, role=role, internal_key=declaration.get("key"),
+                                  scope=declaration.get("scope"))
+        except ValueError as exc:
+            raise ValueError(f"{spec['sheet']}!{coord} ({role}): {exc}") from exc
+        if marked and (result != declaration["expected"] or result.startswith("=")):
+            raise ValueError(f"{spec['sheet']}!{coord} ({role}): {value!r} does not resolve to expected visible label {declaration['expected']!r}")
+        return result
+
+    output = dict(spec)
+    output["_identifier_indices"] = sorted(ids)
+    output["title"] = visible(spec["title"], 1, 1, "title")
+    output["header"] = [visible(v, 2, c, "header") for c,v in enumerate(spec["header"],1)]
+    output["rows"] = [[visible(v, r, c, "identifier" if c in ids else "row_label" if c == 1 else "statistic")
+                       for c,v in enumerate(row,1)] for r,row in enumerate(spec["rows"],3)]
+    output["footnotes"] = [visible(str(v), r, 1, "footnote")
+                           for r,v in enumerate(spec["footnotes"], 3+len(spec["rows"]))]
+    if pending: raise ValueError(f"{spec['sheet']}: unknown internal_cells coordinates {list(pending)}")
+    _check(output)
+    return output
+
+
+def _verify_text(path, tables):
+    """Compare every intended string with the actual serialized worksheet before publication."""
+    # A streaming iterator interrupted on a mismatch can keep a ZIP member locked on Windows.
+    # Excel formulas are not rendered labels, even when their expression matches the input.
+    book = load_workbook(path, data_only=True)
+    try:
+        if book.sheetnames != [t["sheet"] for t in tables]:
+            raise ValueError("Worksheet names changed during export")
+        for sheet, spec in zip(book, tables):
+            expected = [[spec["title"]], spec["header"], *spec["rows"], *[[note] for note in spec["footnotes"]]]
+            rows = sheet.iter_rows(values_only=True)
+            for r, row in enumerate(expected, 1):
+                actual = next(rows, ())
+                for c, value in enumerate(row, 1):
+                    if isinstance(value, str) and (c > len(actual) or actual[c-1] != (value or None)):
+                        coord = f"{get_column_letter(c)}{r}"
+                        key = spec.get("internal_cells",{}).get(coord,{}).get("key")
+                        received = actual[c-1] if c <= len(actual) else None
+                        raise ValueError(f"{sheet.title}!{coord}: exported text differs from preview for {key or 'literal text'} (expected {value!r}, received {received!r})")
+    finally:
+        book.close()
+
+
 def write_workbook(path: str | Path, tables: list[dict]) -> Path:
     """One workbook, one sheet per table. Use this for the supplementary tables."""
     from wfcore.dependencies import guard_build
     from wfcore.revision import guard_outputs
+    project = None
     for parent in Path(path).resolve().parents:
         if (parent / ".wf/state.json").exists():
             guard_build(parent)
             guard_outputs(parent, [Path(path)])
+            project = parent
             break
     if not tables:
         raise ValueError("no tables given")
-    for spec in tables:
-        _check(spec)
+    tables = [preview_table(spec, project) for spec in tables]
     seen = [t["sheet"] for t in tables]
     if len(seen) != len(set(seen)):
         raise ValueError(f"duplicate sheet names: {seen}")
@@ -182,32 +260,17 @@ def write_workbook(path: str | Path, tables: list[dict]) -> Path:
     for spec in tables:
         ws = wb.create_sheet(title=spec["sheet"][:31])
         _write_sheet(ws, spec)
-    # Apply display language from the actual study, never to raw data or model values.
-    import os
-    project_value = os.environ.get("MEDPAPER_PROJECT")
-    if not project_value:
-        project_value=next((str(parent) for parent in Path(path).resolve().parents if (parent/".wf/state.json").is_file()),None)
-    if project_value:
-        from wfcore.journalspec import label_text
-        project = Path(project_value)
-        for sheet in wb:
-            spec=next(t for t in tables if t["sheet"]==sheet.title)
-            ids=spec.get("identifier_columns") or []
-            indices=set()
-            for value in ids:
-                index=value if type(value) is int else spec["header"].index(value) if value in spec["header"] else -1
-                if not 0<=index<len(spec["header"]): raise ValueError("identifier_columns uses actual header names or zero-based column indices")
-                indices.add(index+1)
-            for row in sheet:
-                for cell in row:
-                    if isinstance(cell.value, str): cell.value = label_text(cell.value,project,format_numbers=not (cell.row>=3 and cell.row<3+len(spec["rows"]) and cell.column in indices))
     for sheet, spec in zip(wb.worksheets,tables):
         _fit_merged_notes(sheet,spec)
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    wb.save(p)
     from wfcore.determinism import normalize
-    normalize(p)
+    with tempfile.TemporaryDirectory(dir=p.parent, prefix=".table-") as staging:
+        staged = Path(staging) / p.name
+        wb.save(staged)
+        normalize(staged)
+        _verify_text(staged, tables)
+        staged.replace(p)
     print(f"wrote {p}  ({len(tables)} sheet(s))")
     return p
 
@@ -215,12 +278,14 @@ def write_workbook(path: str | Path, tables: list[dict]) -> Path:
 def write_table(path: str | Path, sheet: str, title: str, header: list,
                 rows: list, footnotes: list, align: list | None = None,
                 col_widths: list | None = None, identifier_columns: list | None = None,
-                group_rows: list | None = None, indent_rows: list | None = None) -> Path:
+                group_rows: list | None = None, indent_rows: list | None = None,
+                internal_cells: dict | None = None) -> Path:
     """One workbook holding one table. Use this for each main table."""
     return write_workbook(path, [{
         "sheet": sheet, "title": title, "header": header, "rows": rows,
         "footnotes": footnotes, "align": align, "col_widths": col_widths,"identifier_columns":identifier_columns,
         "group_rows":group_rows or [],"indent_rows":indent_rows or [],
+        "internal_cells":{} if internal_cells is None else internal_cells,
     }])
 
 

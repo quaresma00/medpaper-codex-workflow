@@ -41,6 +41,11 @@ def limits(project, refs):
     lock = load(project, LOCK) if (project / LOCK).is_file() else {}
     stated = max(_limit(config, "reflib_min"), _limit(refs, "library_floor"))
     locked = _limit(lock, "library_floor")
+    origin = lock.get("floor_origin", {})
+    if origin.get("kind") == "author_request":
+        from .packagefreeze import _sha256
+        if _sha256(_safe_path(project,origin["path"])[1]) != origin["sha256"]:
+            raise ValueError("The recorded author minimum source changed. Reconcile the exact original requirement")
     if not locked and (lock.get("pool_policy") or (state.is_done("S07_artifacts") and enabled(project))):
         raise ValueError("Missing S07 literature policy. Restore the actual sealed benchmark before proceeding")
     if lock.get("pool_policy") == "search_signal":
@@ -54,7 +59,23 @@ def seal_limits(project, refs):
     current, previous = limits(project, refs)
     if current < previous:
         raise ValueError("Do not lower the sealed literature minimum on replan")
-    return {"library_floor": current or DEFAULT_POOL,
+    from .packagefreeze import _sha256
+    lock = load(project, LOCK) if (project/LOCK).is_file() else {}
+    source = refs.get("floor_source")
+    reason = {"kind":"project_plan" if current else "default_signal"}
+    if current and previous == current:
+        reason = lock.get("floor_origin", {"kind":"migrated_lock"})
+    if source is not None:
+        if not current or not isinstance(source,dict):
+            raise ValueError("Declare an author minimum only with the actual request")
+        rel, path = _safe_path(project,source.get("path",""))
+        quote = _text(source.get("quote"))
+        if (not rel.startswith("00_input/") or path.suffix.lower() not in {".md",".txt"}
+                or not re.search(rf"(?<!\d){current}(?!\d)",quote) or not _text(quote.replace(str(current),""))
+                or quote not in _text(path.read_text(encoding="utf-8"))):
+            raise ValueError("Locate the actual author request and the declared minimum in 00_input")
+        reason = {"kind":"author_request","path":rel,"quote":quote,"sha256":_sha256(path)}
+    return {"library_floor": current or DEFAULT_POOL, "floor_origin":reason,
             "pool_policy": "explicit" if current else "search_signal"}
 
 
@@ -103,6 +124,45 @@ def pool_problems(project, refs, entries, usage):
     return []
 
 
+def evidence_counts(project, doc, metrics):
+    """Read-only S17 summary. Never sum overlapping searches or promote a library to evidence."""
+    counts = {"distinct_search_pmids_returned": None, "truncated_searches": None,
+              "library_keys": metrics.get("library"), "local_proof_keys": None,
+              "deep_read_keys_with_notes": None, "keys_in_located_argument_passages": None,
+              "main_document_cited": metrics.get("main_total")}
+    lock = load(project, LOCK) if (project/LOCK).is_file() else {}
+    counts["pool_basis"] = lock.get("floor_origin", {}).get("kind") or (
+        "default_signal" if lock.get("pool_policy") == "search_signal" else
+        "migrated_lock" if lock.get("library_floor") else None)
+    if (project/searchproof.MANIFEST).is_file():
+        searches = list(searchproof.searches(project))
+        counts["distinct_search_pmids_returned"] = len({str(i) for r in searches for i in r["ids"]})
+        counts["truncated_searches"] = sum(len(r["ids"]) < r["count"] for r in searches)
+    valid, _, verified = refproof.validate_local_proof(project)
+    if valid:
+        counts["local_proof_keys"] = verified
+        from .checks import Ctx
+        from .checks.refs import deepread_complete
+        from .registry import load as pipeline
+        from .state import State
+        state = State(project).load()
+        pipe = pipeline(state.config())
+        if deepread_complete(Ctx(pipe,state,project,pipe.stage("S15_deepread"),{})).ok:
+            selected = load(project,"06_refs/deepread/deepread_index.json")["selected"]
+            counts["deep_read_keys_with_notes"] = len({row["citekey"] for row in selected})
+        from .benchmark import split_md
+        full = project/"07_manuscript/full_manuscript.md"
+        body = split_md(project, full.read_text(encoding="utf-8"), False)
+        supp = project/"07_manuscript/supplementary_methods.md"
+        if supp.is_file():
+            body["supplementary"] = supp.read_text(encoding="utf-8")
+        roles = doc.get("adaptation",{}).get("references",{}).get("roles",[])
+        counts["keys_in_located_argument_passages"] = len({
+            key for role in roles if role.get("passage") and role["passage"] in body.get(role["section"],"")
+            for key in role.get("citekeys",[]) if key in citekeys(role["passage"])})
+    return counts
+
+
 def _source_excerpt(project, entry, excerpt):
     """Accept an exact informative abstract phrase or verify the registered article."""
     from .benchmark import text_of, substantive
@@ -115,6 +175,14 @@ def _source_excerpt(project, entry, excerpt):
     if not (project / path).is_file():
         return False
     rows = load(project, path)["retrievals"]
+    for row in rows:
+        if row.get("citekey") != entry["citekey"]:
+            continue
+        for item in row.get("components", []):
+            if quote in _text(item.get("excerpt")):
+                from .sourcecomponent import component
+                component(project, entry, row, item["id"])
+                return True
     if refproof.registered_fulltext_errors(project, entry, retrievals=rows):
         return False
     row = next(r for r in rows if r.get("citekey") == entry["citekey"])

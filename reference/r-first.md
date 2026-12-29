@@ -236,8 +236,10 @@ For ggplot components, one optional composition route is
 This uses patchwork for standalone upper-left A/B tags. Specialized grid/grob outputs or
 other suitable compositions need not be rebuilt as ggplots. Preserve their legitimate
 plotting source and add independent tags through that implementation. Declare the same
-letters, actual `panel_layout.columns` and irregular panel bounds where needed in the
-existing artifact plan. Do not concatenate A/B into clinical titles or facet strips.
+letters and actual `panel_layout.columns` in the existing artifact plan. The managed renderer
+records patchwork component rectangles from the SVG device when it can identify them
+unambiguously. Custom layouts may supply measured `panel_layout.bounds` in reading order.
+Do not concatenate A/B into clinical titles or facet strips.
 Every actual component needs its tag at the outer upper-left corner and medical/visual
 inspection. Record unsupported automated placement measurements as such and inspect the
 real render; reading code or recognizing an R style is not acceptance.

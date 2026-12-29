@@ -1,5 +1,10 @@
 # Medical writing at the point of drafting
 
+For an accepted section, begin the next medical edit before changing the source.
+If the text already differs, v1.39 compares against the previous accepted facts and
+paragraphs. Missing legacy baselines require restoration. Route real scientific changes
+through the owning revision. A new begin cannot silently accept different numbers.
+
 Draft a full scientific argument without inheriting lengths or citation budgets from
 publication formats. Use close studies for substance and clinical presentation. Explain
 unfavorable findings, uncertainty and the limits of translation with the same care as positive

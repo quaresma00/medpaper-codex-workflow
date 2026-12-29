@@ -103,9 +103,8 @@ the active stage only. Follow `reference/codex-integration.md`:
 
 - scholarly-search or research tools discover candidates; pipeline retrieval and
   verification make them citable;
-- actual external PDFs use the selected retrieval route (including a user-selected Sci-Hub
-  route), truthful acquisition category and local registration; they are not automatically
-  labeled OA or institutional access. No unrequested credential/network changes;
+- external PDFs require a permitted route, truthful access category and local registration.
+  Prior project choices convey no permission. Obtain consent before login or cookie handling.
 - spreadsheet, document, and PDF workflows render and visually inspect artifacts without
   starting a second manuscript workflow;
 - ImageGen may offer a second visual critique of rendered scientific figures, but it must

@@ -31,7 +31,12 @@ def assess(project, *, plan=False, early=False, review=None):
             source = review or project/benchmark.acceptance_rel("science")
             report = json.loads(source.read_text(encoding="utf-8")) if review or source.exists() else {}
             pending.extend(maturity.deviation_problems(project, data["attention"], report))
-            pending.extend(maturity.measurement_problems(project, benchmark.dossier(project), report))
+            doc = benchmark.dossier(project)
+            pending.extend(maturity.measurement_problems(project, doc, report))
+            from wfcore.literaturereview import evidence_counts
+            result["evidence"] = evidence_counts(project, doc, data)
+            if result["evidence"]["local_proof_keys"] is None:
+                pending.append("Local PubMed evidence is incomplete. Library size does not prove verified sources")
         except ERRORS as exc:
             pending.append(f"Comparison needs review: {exc}")
     result.update(status="needs_revision" if gaps else "review_needed" if pending else "coverage_checked",

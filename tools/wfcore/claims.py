@@ -67,7 +67,8 @@ def bindings(project, rel):
     return payload["claims"]
 
 
-def claim_values(claim, catalog, label_text):
+def claim_values(claim, catalog, label_text, *, localized=False):
+    """Preflight labels and membership. Only the legacy gate ends with this union."""
     from .checks.numbers import _walk
     strings = set()
     p_values = set()
@@ -80,9 +81,13 @@ def claim_values(claim, catalog, label_text):
         from .clinicalpresentation import label as clinical_label
         label = fact["context"]["outcome"]
         if claim.get("_project") is not None: label=clinical_label(label,claim["_project"])
-        if label.casefold() not in label_text.casefold():
+        present = _phrase(label, label_text) if localized else label.casefold() in label_text.casefold()
+        if not present:
             raise ValueError(f"{key}: outcome label {label!r} missing from the bound text/label cells")
         _walk(fact["values"], strings)
+        if localized:
+            # Literal day, arm, etc. labels are distinguished from results by resolve().
+            _walk(fact["context"], strings)
         for name, value in fact["values"].items():
             if name.casefold() in {"p", "p_value", "pvalue", "adjusted_p", "q_value"}:
                 p_values.add(float(value))
@@ -172,7 +177,7 @@ def _not_applicable(value):
 
 
 def validate_context(project, rel, text, claim, catalog, *, required, label_lookup=None,
-                     context_scope=None, alternatives_by_field=None):
+                     context_scope=None, alternatives_by_field=None, localized=True):
     """Bind a scoped executor read-back to the real finding and current prose.
 
     Literal evidence is checked mechanically. Nonliteral meaning requires an actual,
@@ -200,6 +205,17 @@ def validate_context(project, rel, text, claim, catalog, *, required, label_look
         applicable = {field for field in PROSE_CONTEXT_KEYS if not _not_applicable(fact["context"][field])}
         if not isinstance(observations, dict) or not applicable <= observations.keys() or set(observations) - CONTEXT_KEYS:
             raise ValueError(f"{key}: context read-back needs applicable population/comparison/model/timepoint observations; source-explained N/A is allowed")
+        if localized and alternatives_by_field is not None:
+            # Even an otherwise single-fact clause must not use an explicitly different
+            # scale or denominator. Only use local statistical cues, never a whole section.
+            for field, cue in (("denominator", r"\b(?:of|among|per|out of)\s+"),
+                               ("unit", r"\d\s+")):
+                expected = label_lookup(fact["context"][field])
+                if _phrase(expected, quote):
+                    continue
+                for term in alternatives_by_field[field]:
+                    if re.search(cue + re.escape(term) + r"(?!\w)", quote, re.I):
+                        raise ValueError(f"{key}: displayed {field} {term!r} differs from {expected!r}")
         for field, observed in observations.items():
             expected = label_lookup(fact["context"][field])
             # A known alternative exported context is not a free synonym. Inspect only
@@ -255,6 +271,9 @@ def validate_context(project, rel, text, claim, catalog, *, required, label_look
                     raise ValueError(f"{key}: {field} needs an actual executor interpretation and source-based reasoning, not a copied field or PASS assertion")
             else:
                 raise ValueError(f"{key}: {field} unsupported context observation mode; unresolved meaning stays pending")
+    if localized:
+        from .attribution import resolve
+        return resolve(claim, catalog, label_lookup=label_lookup, scope=scopes[0])
 
 
 def validate_prose(project, rel, text):
@@ -270,7 +289,8 @@ def validate_prose(project, rel, text):
         rows = bindings(project, rel)
         from .state import State, version_tuple
         state = State(project).load().data
-        context_required = version_tuple(str(state.get("engine_pin", state.get("pipeline_version", "0")))) >= (1, 26, 0)
+        pin = version_tuple(str(state.get("engine_pin", state.get("pipeline_version", "0"))))
+        context_required = pin >= (1, 26, 0)
         percentage_required = version_tuple(str(state.get("pipeline_version", "0"))) >= (1, 16, 0)
         # Reuse the existing display vocabulary without rereading the plan for every
         # fact/claim/dimension. This does not cache validation across changed files.
@@ -285,14 +305,16 @@ def validate_prose(project, rel, text):
         used_spans = set()
         alternatives_by_field = None
         count = 0
+        problems = []
         for row in rows:
             if row.get("path") != rel:
                 continue
             quote = row.get("text", "")
             if not isinstance(quote, str) or not quote.strip() or quote not in body:
                 raise ValueError("claim text is missing or changed; update the affected binding")
-            floats, strings, p_values = claim_values({**row,"_project":project}, catalog, quote)
-            current_context = context_required or row.get("context_evidence") is not None
+            localized = pin >= (1, 39, 0) or "value_bindings" in row
+            floats, strings, p_values = claim_values({**row,"_project":project}, catalog, quote, localized=localized)
+            current_context = context_required or localized or row.get("context_evidence") is not None
             if current_context:
                 start, end, scope = _locate_claim(body, quote, row, outline)
                 if any(start < prior_end and prior_start < end for prior_start, prior_end in used_spans):
@@ -301,16 +323,20 @@ def validate_prose(project, rel, text):
                     alternatives_by_field = {field: {context_label(fact["context"][field]) for fact in catalog.values()
                                                      if not _not_applicable(fact["context"][field])}
                                              for field in CONTEXT_KEYS}
-                validate_context(project, rel, text, row, catalog, required=context_required,
-                                 label_lookup=context_label, context_scope=scope,
-                                 alternatives_by_field=alternatives_by_field)
+                try:
+                    validate_context(project, rel, text, row, catalog, required=context_required or localized,
+                                     label_lookup=context_label, context_scope=scope,
+                                     alternatives_by_field=alternatives_by_field, localized=localized)
+                except ValueError as exc:
+                    problems.append(f"{rel} line {body.count(chr(10), 0, start)+1}: {exc}")
                 spans = [(start, end)]
             else:
                 # Completed old projects retain their original rule; new/opt-in work
                 # requires one actual occurrence and cannot swallow duplicates.
                 spans = [(m.start(), m.end()) for m in re.finditer(re.escape(quote), body)]
             from .proportions import validate as validate_proportions
-            proportion_errors=validate_proportions(row,catalog,quote,required=percentage_required)
+            proportion_errors=validate_proportions(row,catalog,quote,required=percentage_required or localized,
+                                                   localized=localized)
             if proportion_errors: raise ValueError("; ".join(proportion_errors))
             bad = _offenders(quote, floats, strings, set(), p_values)
             if bad:
@@ -325,7 +351,7 @@ def validate_prose(project, rel, text):
             raise ValueError("no result claims bound")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:
         return [f"{rel}: {exc}"]
-    return []
+    return problems
 
 
 def table_unit_constants(project,path,sheet,cell,value):
@@ -361,14 +387,20 @@ def table_unit_constants(project,path,sheet,cell,value):
 
 
 def validate_tables(project, paths):
+    from functools import cache
     from . import xlsxlite
+    from .attribution import resolve, table_context_checker, table_labels
+    from .clinicalpresentation import label as clinical_label
     from .checks.numbers import _offenders, _scrub, NUM_RE
     from openpyxl import load_workbook
     from .state import State,version_tuple
     state=State(project).load().data
-    strict=version_tuple(str(state.get("engine_pin",state.get("pipeline_version","0"))))>=(1,26,0)
+    pin=version_tuple(str(state.get("engine_pin",state.get("pipeline_version","0"))))
+    strict=pin>=(1,26,0)
+    context_label=cache(lambda value: clinical_label(value,project))
     problems = []
     catalog = None
+    check_axis = None
     for path in paths:
         rel = path.relative_to(project).as_posix()
         cells = [(s, c, v) for s, c, v in xlsxlite.numeric_cell_values(path) if NUM_RE.search(_scrub(str(v)))]
@@ -379,7 +411,8 @@ def validate_tables(project, paths):
             index = {(r.get("sheet"), r.get("cell")): r for r in rows}
             if len(index) != len(rows):
                 raise ValueError("duplicate table-cell bindings")
-            workbook = load_workbook(path, read_only=True, data_only=True)
+            local_tables = pin >= (1, 39, 0) or any("value_bindings" in r for r in rows)
+            workbook = load_workbook(path, read_only=not local_tables, data_only=True)
             try:
                 for sheet, cell, value in cells:
                     row = index.get((sheet, cell))
@@ -390,12 +423,26 @@ def validate_tables(project, paths):
                         if _offenders(str(value),set(),set(),allowed): raise ValueError("Unit binding cannot hide additional result values")
                         continue
                     if catalog is None: catalog=facts(project)
-                    labels = " ".join(str(workbook[sheet][c].value or "") for c in row.get("label_cells", []))
-                    floats, strings, p_values = claim_values({**row,"_project":project}, catalog, labels + " " + str(value))
+                    localized = pin >= (1, 39, 0) or "value_bindings" in row
+                    if localized:
+                        try:
+                            labels, header = table_labels(workbook[sheet], row)
+                            if check_axis is None:
+                                check_axis = table_context_checker(catalog, context_label)
+                            check_axis(row, labels, header)
+                            resolve(row, catalog, label_lookup=context_label, header=header)
+                            labels += " " + header
+                        except ValueError as exc:
+                            problems.append(f"{rel}: {sheet}!{cell}: {exc}")
+                            continue
+                    else:
+                        labels = " ".join(str(workbook[sheet][c].value or "") for c in row.get("label_cells", []))
+                        header=workbook[sheet].cell(2,workbook[sheet][cell].column).value
+                    floats, strings, p_values = claim_values({**row,"_project":project}, catalog, labels + " " + str(value), localized=localized)
                     from .proportions import validate as validate_proportions,table_percentage_text
-                    header=workbook[sheet].cell(2,workbook[sheet][cell].column).value
                     shown=table_percentage_text(value,header)
-                    issues=validate_proportions(row,catalog,shown,required=strict or bool(row.get("proportions")))
+                    issues=validate_proportions(row,catalog,shown,required=strict or localized or bool(row.get("proportions")),
+                                                localized=localized)
                     if issues: raise ValueError(f"{sheet}!{cell}: "+"; ".join(issues))
                     if _offenders(str(value), floats, strings, set(), p_values):
                         raise ValueError(f"{sheet}!{cell}: value not from its own fact(s)")

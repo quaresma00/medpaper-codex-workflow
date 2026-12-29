@@ -7,6 +7,16 @@ Original article. Legitimate low-impact/Q3/Q4 journals are acceptable; acceptanc
 
 ## Prepare, actually delegate, preserve the real reply
 
+Complete the real comparison and save 07_manuscript/reconciliation.md before start.
+On an interrupted pending review, status separates added, removed and modified review
+inputs from other protected files. Restore missing required inputs from actual sources.
+Never hide a file to pass a check. Resume unchanged work. For genuine drift or a truncated, invalid pending report run
+`tools/early_review.py restart --executor-id <current-id> --why "<what changed>"`.
+It retains the stale report and issues a different review ID. Inside a scoped correction
+use `tools/rework.py refresh` for the new destination before producing the next report.
+Only reuse a focused reading when prior independent evidence and unchanged scope support
+it. Attached reports follow the existing correction or reconsideration routes.
+
 ```powershell
 .\.venv\Scripts\python.exe tools/early_review.py start --executor-id <actual-current-executor-id>
 ```

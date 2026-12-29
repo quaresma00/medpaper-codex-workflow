@@ -6,6 +6,13 @@ reporting checklist, AI disclosure, citation replacement or external submission 
 
 ## Establish the active attempt
 
+On new v1.39 projects S19 confirmation alone means stop before searching. If the user
+has separately requested journal selection, run `tools/journal.py select --action search
+--words "<actual request>"` once at S20. For a named journal use `--action target`.
+The executor must distinguish an instruction from a question, a refusal or a quotation.
+No extra question is needed if instructions are already explicit. Selection never
+authorizes actual submission. S24 transfers use the sealed switch route below.
+
 After the user chooses the journal, determine its actual ISSN, exact article type and
 submission stage (`initial`/`revision`). Save the actual target JSON with existing indexing,
 integrity and guide fields to a task-local input file, then:

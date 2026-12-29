@@ -54,6 +54,14 @@ def display_language_enabled(project, report=None):
             or (report or {}).get("display_language_version")==1)
 
 
+def production_wording_enabled(project):
+    from .state import State, version_tuple
+    state=State(project)
+    if not state.exists(): return False
+    data=state.load().data
+    return version_tuple(str(data.get("engine_pin",data.get("pipeline_version","0")))) >= (1,39,0)
+
+
 def _figure_text_inputs(project,entry,rel):
     """Use a managed R text layer only when it belongs to this exact plotted finding.
 
@@ -72,9 +80,12 @@ def _figure_text_inputs(project,entry,rel):
     if rel not in hashes or svg_rel not in hashes:
         raise ValueError(f"{entry['id']}: readable R text layer is not bound to the actual figure")
     result={audit_rel:_sha256(project/audit_rel)}
-    for path in (rel,svg_rel):
+    deps=[rel,svg_rel]
+    if audit.get("runtime",{}).get("panel_bounds") is not None:
+        deps.append(f"{folder}/{image.stem}.rmeta.json")
+    for path in deps:
         _,file=_safe_path(project,path)
-        if not file.is_file() or _sha256(file)!=hashes[path]:
+        if not file.is_file() or _sha256(file)!=hashes.get(path):
             raise ValueError(f"{entry['id']}: figure/text layer changed since actual rendering")
         result[path]=hashes[path]
     script=entry.get("script")
@@ -106,6 +117,28 @@ def display_language_inputs(project,layer="science",final=False,report=None):
     return result
 
 
+class _WorksheetText(list):
+    """Keep the established (locator, text) API and remember roles on the same read."""
+    def __init__(self,book):
+        super().__init__()
+        self.roles={}
+        self.first_column={}
+        for sheet in book:
+            first=self.first_column[sheet.title]=[]
+            below_rule=False
+            for index,row in enumerate(sheet,1):
+                for cell in row:
+                    if cell.value is None: continue
+                    locator=f"{sheet.title}!{cell.coordinate}"
+                    self.append((locator,str(cell.value)))
+                    if index>=3 and not below_rule and cell.column==1: first.append(str(cell.value))
+                    self.roles[locator]=("title" if index==1 else "header" if index==2 else
+                        "footnote" if below_rule else "identifier" if cell.number_format=="@" else
+                        "row_label" if cell.column==1 else "statistic")
+                if index>=3 and any(getattr(getattr(getattr(c,"border",None),"bottom",None),"style",None) for c in row):
+                    below_rule=True
+
+
 def display_surfaces(project,entry,layer="science",final=False,*,workbooks=None):
     """Actual visible cell/text locations, including all supplementary display items."""
     from .benchmark import display_source
@@ -117,8 +150,7 @@ def display_surfaces(project,entry,layer="science",final=False,*,workbooks=None)
             return rel,workbooks[rel]
         book=load_workbook(file,read_only=True,data_only=False)
         try:
-            surfaces=[(f"{sheet.title}!{cell.coordinate}",str(cell.value)) for sheet in book
-                      for row in sheet for cell in row if cell.value is not None]
+            surfaces=_WorksheetText(book)
             if workbooks is not None: workbooks[rel]=surfaces
             return rel,surfaces
         finally: book.close()
@@ -133,8 +165,7 @@ def display_surfaces(project,entry,layer="science",final=False,*,workbooks=None)
     return rel,[(f"extracted line {i}",line) for i,line in enumerate(text.splitlines(),1) if line.strip()]
 
 
-def _svg_surfaces(path):
-    import xml.etree.ElementTree as ET
+def _svg_text_nodes(root):
     result=[]
     def hidden(node):
         tag=node.tag.rsplit("}",1)[-1]
@@ -146,16 +177,27 @@ def _svg_surfaces(path):
     def content(node):
         if hidden(node): return ""
         return (node.text or "")+"".join(content(child)+(child.tail or "") for child in node)
-    def walk(node):
+    def walk(node,transformed=False):
         tag=node.tag.rsplit("}",1)[-1]
         if hidden(node): return
+        transformed=transformed or (tag=="svg" and node is not root) or bool(
+            node.get("transform") or "transform:" in node.get("style","").replace(" ",""))
         if tag=="text":
             text=content(node).strip()
-            if text: result.append((f"SVG text {len(result)+1}",text))
+            transformed=transformed or any(
+                {"dx","dy","rotate"} & part.attrib.keys() or
+                (part is not node and {"x","y","transform"} & part.attrib.keys())
+                for part in node.iter())
+            if text: result.append((f"SVG text {len(result)+1}",text,node,transformed))
         else:
-            for child in node: walk(child)
-    walk(ET.fromstring(path.read_bytes()))
+            for child in node: walk(child,transformed)
+    walk(root)
     return result
+
+
+def _svg_surfaces(path):
+    import xml.etree.ElementTree as ET
+    return [(locator,text) for locator,text,_,_ in _svg_text_nodes(ET.fromstring(path.read_bytes()))]
 
 
 def _word_table_surfaces(path):
@@ -184,7 +226,18 @@ def _dictionary_patterns(dictionary):
             for internal,rows in groups.items()]
 
 
-def diagnose_display(text,rel,locator,dictionary,patterns=None):
+def diagnose_display(text,rel,locator,dictionary,patterns=None,*,role=None,legacy=False):
+    if role is None:
+        word=re.fullmatch(r"Word table \d+, row (\d+), cell (\d+)",locator)
+        cell=re.search(r"!([A-Z]+)(\d+)$",locator)
+        if word:
+            role="header" if word[1]=="1" else "row_label" if word[2]=="1" else "statistic"
+        elif cell:
+            role="title" if cell[2]=="1" else "header" if cell[2]=="2" else "row_label" if cell[1]=="A" else "statistic"
+        elif locator.startswith("SVG text ") and re.fullmatch("[A-Z]",text.strip()):
+            role="panel_tag"
+        else:
+            role="figure_label"
     findings=diagnose(text,rel)
     for finding in findings: finding["locator"]=locator
     extra=[]
@@ -193,8 +246,15 @@ def diagnose_display(text,rel,locator,dictionary,patterns=None):
     mapped=[]
     matched=[]
     for pattern,internal,rows in (_dictionary_patterns(dictionary) if patterns is None else patterns):
+        if role in {"panel_tag","identifier"}: continue
+        if len(internal)==1 and internal.isalpha():
+            # Clinical group codes are case-sensitive. A prose article or panel letter
+            # does not denote a dictionary entry merely because the spelling overlaps.
+            if text.strip()!=internal and not re.search(r"(?i:\b(?:group|arm|cohort|class|category))\s+"+re.escape(internal)+r"\b",text):
+                continue
         if pattern.search(text):
             for row in rows:
+                if row.get("role","all") not in {role,"all"}: continue
                 mapped.append(f"{internal!r} -> {row['label']!r} ({row['scope']})")
                 matched.append(row)
     if mapped:
@@ -203,6 +263,10 @@ def diagnose_display(text,rel,locator,dictionary,patterns=None):
         mapping=json.dumps(sorted(matched,key=lambda row:row["key"]),sort_keys=True) if kind=="display_dictionary_label" else ""
         identity=hashlib.sha256(f"{rel}\0{kind}\0{text.strip()}\0{mapping}".encode()).hexdigest()[:16]
         findings.append({"id":identity,"path":rel,"locator":locator,"kind":kind,"excerpt":text[:240],"message":message})
+    for finding in findings:
+        finding["role"]=role
+        if not legacy:
+            finding["id"]=hashlib.sha256(f"{role}\0{finding['id']}".encode()).hexdigest()[:16]
     return findings
 
 
@@ -306,6 +370,7 @@ def scan(project,layer="science",final=False,report=None,*,workbooks=None):
         from .clinicalpresentation import vocabulary
         dictionary=vocabulary(project,journal=layer=="journal")
     patterns=_dictionary_patterns(dictionary)
+    legacy=not production_wording_enabled(project)
     scanned_books=set()
     for group in ("main_figures","supp_figures","main_tables","supp_tables"):
         for entry in plan.get(group,[]):
@@ -315,8 +380,15 @@ def scan(project,layer="science",final=False,report=None,*,workbooks=None):
             # All sheets are scanned together, once per physical workbook.
             if rel in scanned_books: continue
             source,surfaces=display_surfaces(project,entry,layer,final,workbooks=workbooks)
+            panel_tags=set()
+            if source.lower().endswith(".svg") and entry.get("panels"):
+                from .displayquality import panel_tag_locations
+                panel_tags=panel_tag_locations(project,project/source,{**entry,"file":rel})
             for locator,text in surfaces:
-                issues.extend(diagnose_display(text,source,locator,dictionary,patterns))
+                role=getattr(surfaces,"roles",{}).get(locator)
+                if source.lower().endswith(".svg"):
+                    role="panel_tag" if locator in panel_tags else "figure_label"
+                issues.extend(diagnose_display(text,source,locator,dictionary,patterns,role=role,legacy=legacy))
             if Path(rel).suffix.lower()==".xlsx":
                 scanned_books.add(rel)
                 issues.extend(row for row in diagnose(visible(project/rel),rel) if row["kind"]=="summary_footnote")
@@ -326,7 +398,7 @@ def scan(project,layer="science",final=False,report=None,*,workbooks=None):
             if extended and Path(row["file"]).suffix.lower()==".docx":
                 _,file=_safe_path(project,row["file"])
                 for locator,text in _word_table_surfaces(file):
-                    issues.extend(diagnose_display(text,row["file"],locator,dictionary,patterns))
+                    issues.extend(diagnose_display(text,row["file"],locator,dictionary,patterns,legacy=legacy))
     for rel in sorted(files):
         _,file=_safe_path(project,rel)
         if file.is_file(): issues.extend(diagnose(visible(file),rel))
@@ -360,6 +432,42 @@ def layout_inputs(project, report):
     return files
 
 
+def wording_problems(project, entry, wording, layer="science", final=False, *, workbooks=None, production=False):
+    """Use the same actual text locator on first production review and later acceptance."""
+    from .benchmark import display_source, substantive
+    key=entry["id"]
+    if not isinstance(wording,dict): wording={}
+    quote=wording.get("quote","")
+    locator=wording.get("locator","")
+    if (not isinstance(quote,str) or len(quote.strip())<3 or not isinstance(locator,str) or not locator.strip()
+            or not substantive(wording.get("clinical_reading"))):
+        return [f"{key}: quote actual visible wording at its location and state what a medical reader understands"]
+    source,surfaces=display_surfaces(project,entry,layer,final,workbooks=workbooks)
+    if surfaces or source.lower().endswith(".xlsx"):
+        problems=[]
+        if production:
+            place=wording.get("reader_location")
+            if not isinstance(place,str) or not place.strip() or place.strip().casefold() in {locator.strip().casefold(),"pass","ok","todo","pending"}:
+                problems.append(f"{key}: describe reader_location on the rendered display separately from the exact locator")
+        sheet=entry.get("sheet") if source.lower().endswith(".xlsx") else None
+        normalized=lambda text:re.sub(r"\s+"," ",text).strip()
+        if not any(location==locator and (not sheet or location.rsplit("!",1)[0]==sheet)
+                   and normalized(quote) in normalized(text) for location,text in surfaces):
+            problems.append(f"{key}: visible wording quote/location does not match the actual current cell/text layer")
+        return problems
+    # With no text layer retain the real visual observation. Do not treat a
+    # guessed SVG index, extracted line, or worksheet cell as visual evidence.
+    _,image=_safe_path(project,display_source(project,entry,layer,final))
+    if image.suffix.lower() in {".png",".tif",".tiff",".jpg",".jpeg"}:
+        from PIL import Image
+        with Image.open(image) as opened: opened.verify()
+    elif image.suffix.lower() not in {".svg",".pdf"}:
+        return [f"{key}: cannot establish a readable or visual display surface"]
+    if production and re.fullmatch(r"(?:SVG text \d+|extracted line \d+|.+![A-Z]+\d+)",locator.strip(),re.I):
+        return [f"{key}: no text layer available, describe the actual visual location"]
+    return []
+
+
 def verify(project, report, layer="science", final=False):
     if not enabled(project,layer,final): return []
     from .benchmark import substantive
@@ -385,27 +493,7 @@ def verify(project, report, layer="science", final=False):
                 observed_checks[key]=entry['id']
             if language:
                 wording=report.get("display_findings",{}).get(entry["id"],{}).get("visible_wording",{})
-                quote=wording.get("quote","") if isinstance(wording,dict) else ""
-                locator=wording.get("locator","") if isinstance(wording,dict) else ""
-                reading=wording.get("clinical_reading","") if isinstance(wording,dict) else ""
-                if not isinstance(quote,str) or len(quote.strip())<3 or not str(locator).strip() or not substantive(reading):
-                    problems.append(f"{entry['id']}: quote actual visible wording at its location and state what a medical reader understands; this supplements, not replaces, the three medical checks")
-                else:
-                    source,surfaces=display_surfaces(project,entry,layer,final,workbooks=workbooks)
-                    if surfaces or source in workbooks:
-                        sheet=entry.get("sheet") if source in workbooks else None
-                        matching=[text for location,text in surfaces if location==locator
-                                  and (not sheet or location.rsplit("!",1)[0]==sheet)]
-                        normalized=lambda text:re.sub(r"\s+"," ",text).strip()
-                        if not matching or not any(normalized(quote) in normalized(text) for text in matching):
-                            problems.append(f"{entry['id']}: visible wording quote/location does not match the actual current cell/text layer")
-                    else:
-                        # Actual raster reading remains human/agent observation. Validate
-                        # real image bytes, never infer text from code, filename or metadata.
-                        from .benchmark import display_source
-                        from PIL import Image
-                        _,image=_safe_path(project,display_source(project,entry,layer,final))
-                        with Image.open(image) as opened: opened.verify()
+                problems.extend(wording_problems(project,entry,wording,layer,final,workbooks=workbooks))
     for issue in scan(project,layer,final,report,workbooks=workbooks):
         decision=report.get("style_resolutions",{}).get(issue["id"],{})
         if decision.get("action")!="retained" or not substantive(decision.get("reason")) or not str(decision.get("evidence_location","")).strip():

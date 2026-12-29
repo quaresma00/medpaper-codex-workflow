@@ -2,6 +2,32 @@
 
 ## Current local-revision fast path
 
+Run `tools/rework.py verify` to inspect existing revisions and any scientific freeze.
+It reports the total and every affected path, exits nonzero on blockers and writes
+nothing. It does not replace owner checks, a review or a freeze. Do not open a dummy
+correction just to reconcile history. A completed batch with only checked files and no
+actual output changes is recorded as verification.
+
+At S17, a defect in an already accepted component can be fixed in place. Name the
+component and its actual owner (for example `discussion` at S16), never the assembled
+manuscript, a future review or a submission file. Use `tools/rework.py preview --plan
+<plan.json>` before `batch --plan <plan.json>`. Both use the same checkpoint and scope
+rules. Record one origin per plan update using `feedback_origin` (`author`,
+`independent_review` or `executor`). Keep the original words in `feedback_verbatim`,
+the executor's interpretation separately and submit distinct updates for mixed origins.
+An executor may seal an in-scope first-delivery correction under the existing task,
+without attributing it to the author or assuming permission for a new study question.
+
+- `first_assembly` covers e.g. Discussion literature support. Correct the component
+  evidence, renew that section's acceptance, reassemble and validate the affected outputs.
+  Shared numerical bindings are checked without granting unrelated table edits.
+- `reviewed_science` adds the actual affected owners and S12. Recheck the early-review
+  inputs and obtain independent delta reading for changed science. The subsequent S18
+  review of the complete paper still applies. Run `refresh` before producing an additional
+  early-review report when the previous attempt became stale inside the same batch.
+- After approval, use the proper review checkpoint and the frozen-source route below.
+  A new S17 plan cannot open a frozen manuscript for editing.
+
 Study-specific support filenames do not belong in the shared pipeline. When an existing
 generic namespace does not fit, declare exact required outputs in the PROJECT's existing
 `.wf/config.toml`, for example:
@@ -116,6 +142,7 @@ command. Interpret the feedback once and write `project/temp/revision_plan.json`
 
 ```json
 {
+  "feedback_origin": "author",
   "feedback_verbatim": "The user's complete feedback, preserved without paraphrased loss.",
   "interpretation": "A concise explanation of the intended outcome, constraints, and what must remain unchanged.",
   "ambiguous_or_requires_user_decision": [],
@@ -170,7 +197,7 @@ baseline evidence remain conservative. This invalidates prior validation, not st
 Do not manually trim check lists or assert independent fields without machine-bound evidence.
 `status` omits completed feedback items; `status --full` shows the complete saved round.
 
-After affected sources and true dependants have been rebuilt, still at S19 or S24, run
+After affected sources and true dependants have been rebuilt, still at the active checkpoint, run
 the actual scoped checks and record final files and visual inspections for each item:
 
 ```powershell
@@ -280,6 +307,16 @@ hide a missing file. Review closure publishes the actual author handoff before c
 closed state, so an I/O failure can be corrected and retried without fabricated completion.
 
 ## Rebuild and resume
+
+Ordinary changes stay in the scoped batch. Only when the author explicitly requests
+a deliberate rebuild, use `tools/wf.py loop --to <owner> --why "<actual authorization and reason>"`.
+Resolve active corrections and unexplained drift **before** starting it. The command keeps
+the old round records and records the prior version, reopening point and scope. A version
+refresh alone never reopens files. Only successful owner advancement on stable inputs,
+or a subsequent checked correction to that owner, can replace the old file evidence.
+Diagnostics and failed or partial checks do not replace it. Do not delete a prior freeze,
+rewrite old revisions, or enter an empty batch to make a new draft appear current.
+Recheck the new draft before asking the author for a new confirmation.
 
 The batch above is the single feedback record. Read the active item and real consumers;
 after compaction use `rework.py status`/`preflight`. Before expensive output classify the

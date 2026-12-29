@@ -55,7 +55,8 @@ references each own their topic; this policy contains no historical supersession
   article identity comes from its own metadata or exact-file reader confirmation, not its references.
 - Own-study numbers come from executed analysis results under 03_analysis/results/*.json.
   Bind Results/Abstract/table claims to the right population, endpoint, contrast, scale,
-  denominator and time, not a pool of matching digits. New/revised producers export/replay
+  denominator and time, with each ambiguous occurrence located by fact and field.
+  For shared cutoffs, use interval_rules and probe real production classifiers. New/revised producers export/replay
   actual full-precision findings before readiness. Never backfill receipts, calculate in prose,
   refit solely for drawing or call untested legacy findings reproduced. Prior-study numbers
   require exact original passages. Scientific support outranks token/time savings.
@@ -72,7 +73,7 @@ references each own their topic; this policy contains no historical supersession
   Compare source protections and similar papers, then check current journal clauses
   and same-journal examples at S20. Only a missing required author-institution fact
   reopens a public source at S21. Preserve genuine replies. Independently verify
-  data access and redistribution independently. Never invent committee approval, waiver, consent or redistribution rights.
+  data access and redistribution. Never invent committee approval, waiver, consent or redistribution rights.
 - Named reporting checklists/forms are considered only after S20 when the selected journal
   explicitly requires one. Do not prepare a generic catalogue.
   Do not draft or insert an AI-use disclosure without the user's explicit request;
@@ -142,6 +143,8 @@ references each own their topic; this policy contains no historical supersession
 
 ## Reviews, frozen sources and precise revisions
 
+- Complete reconciliation.md before S12 delegation. If the reading was interrupted,
+  inspect early_review.py status and restart only the changed pending review. Preserve files.
 - At S12, before Abstract and further narrative investment, obtain one actual independent
   method/result/display review for SCIE Original-article suitability and further-analysis value.
   Show REVISE/NO_GO or low-yield barriers to the user immediately. Do not pursue speculative
@@ -159,6 +162,9 @@ references each own their topic; this policy contains no historical supersession
   changes/unadopted reasons once with exact paths. Objective scientific defects cannot be
   closed as preference. Ask whether another round is wanted and wait for the actual explicit
   statement 我确认这一版 bound to that version. Silence or “continue” is not approval.
+- At S19 present the actual accepted files or a bound review_round.py present copy.
+  Confirming a manuscript grants no permission to search for journals or submit.
+  At S20 record the actual request with journal.py select before starting journal work.
 - After S19 approval verify the scientific_master_freeze.json. Journal-specific wording,
   structure, declarations, numbering and packaging belong in 08_submission/integration/.
   Begin the exact journal/ISSN/article-type/initial-or-revision context, capture official rules,
@@ -183,7 +189,7 @@ references each own their topic; this policy contains no historical supersession
   repeatedly audited. Immutable releases contain actual uploads only, not caches/evidence.
 - User revisions remain inside a persisted tools/rework.py batch with verbatim requests and
   acceptance criteria. Collect feedback before sealing; a complete apply-now request may seal.
-  Stay at the current S12/S19/S24 checkpoint, call affected owner rules in place, update the earliest real source, and
+  Stay at the current S12/S17/S19/S24 checkpoint, call affected owner rules in place, update the earliest real source, and
   rebuild only true dependants. Never reset stages or use wf loop for local revisions. Extend
   newly discovered dependencies within the batch and distinguish inspected unchanged sources.
   Close only after actual scoped checks on final files; reuse only hash/rule/config-matched

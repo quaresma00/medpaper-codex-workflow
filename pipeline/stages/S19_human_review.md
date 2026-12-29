@@ -54,7 +54,12 @@ changed science. Unknown equivalence is not automatically presentation.
    Material scientific corrections need actual independent post-fix revalidation before
    owner checks close: attach its current hash-bound report with `--revalidation`. This may
    be the same reviewer following up in the same round; retain the original report.
-5. Report ONCE: independent outcome, corrections, affected files with clickable locations,
+5. On v1.39 close runs the S19 checks that do not require an author decision. Resolve
+   blockers before asking. Show the actual files, or use `tools/review_round.py present
+   --scope manuscript` to produce an author reading copy from this closed round. No
+   detached edits or untracked copies. At confirmation the copy and attachments must
+   still match. After drift reconcile the sources, then reissue with a specific `--why`.
+   Report ONCE: independent outcome, corrections, affected files with clickable locations,
    remaining/unadopted items and reasons. Offer manuscript, supplement, tables, figures and
    review report directly. Do not ask for author administration here. Ask one question:
 

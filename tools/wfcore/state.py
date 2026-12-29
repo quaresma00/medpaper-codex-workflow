@@ -105,6 +105,7 @@ class State:
             changed = True
         if changed:
             self.data.setdefault("engine_pin", old_version)
+            self.data["previous_pipeline_version"] = old_version
             self.data["pipeline_version"] = pipeline_version
             self.event("pipeline_migration",
                        f"{old_version} -> {pipeline_version}; current {current} -> {self.data['current']}")
@@ -219,6 +220,7 @@ class State:
         info = self.stage_info(sid)
         info["status"] = "done"
         info["completed_at"] = _now()
+        info["completed_version"] = self.data["pipeline_version"]
         if next_sid:
             nxt = self.stage_info(next_sid)
             nxt["status"] = "active"
@@ -227,23 +229,27 @@ class State:
         self.event("advance", f"{sid} -> {next_sid or 'END'}")
         self.save()
 
-    def rewind(self, sid: str, why: str) -> None:
+    def rewind(self, sid: str, why: str, *, rebuild: dict | None = None) -> None:
         """Go back to an earlier stage; later stages return to pending."""
-        order = list(self.data.get("stages", {}).keys())
+        if rebuild is not None:
+            # Record the authorization and invalidate its tail in the same state write.
+            self.data.setdefault("rebuilds", []).append(rebuild)
+            self.reset_forward(rebuild["stages"][1:], save=False)
+            self.clear_decisions_for(rebuild["stages"], save=False)
         self.stage_info(sid)["status"] = "active"
         self.stage_info(sid)["loops"] = self.stage_info(sid).get("loops", 0) + 1
         self.data["current"] = sid
         self.event("loop", f"back to {sid}: {why}")
-        _ = order
         self.save()
 
-    def reset_forward(self, stage_ids: list[str]) -> None:
+    def reset_forward(self, stage_ids: list[str], *, save: bool = True) -> None:
         for sid in stage_ids:
             if sid in self.data.get("stages", {}):
                 self.data["stages"][sid]["status"] = "pending"
-        self.save()
+        if save:
+            self.save()
 
-    def clear_decisions_for(self, stage_ids: list[str]) -> None:
+    def clear_decisions_for(self, stage_ids: list[str], *, save: bool = True) -> None:
         """Invalidate decisions made in stages that are about to be rerun."""
         affected = set(stage_ids)
         decisions = self.data.get("decisions", {})
@@ -252,4 +258,5 @@ class State:
             del decisions[name]
         if removed:
             self.event("decisions_invalidated", ", ".join(sorted(removed)))
-        self.save()
+        if save:
+            self.save()

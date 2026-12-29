@@ -34,6 +34,11 @@ def prose_not_lists(ctx: Ctx) -> Result:
 def journal_profile_valid(ctx: Ctx) -> Result:
     from ..journalspec import load, aliases, number_text, spelling
     try:
+        if ctx.stage.id == ctx.state.current == "S20_journal" and not ctx.state.is_done("S20_journal"):
+            from ..journalcontext import selection_request
+            from ..scientificfreeze import FREEZE_REL
+            freeze = ctx.read_json(FREEZE_REL) if ctx.p(FREEZE_REL).is_file() else None
+            selection_request(ctx.state, freeze)
         target = load(ctx.project); aliases(target); number_text("n = 10000", target.get("number_format", {}))
         spelling("centre", target.get("spelling", ""))
         keywords = target.get("keywords", {})

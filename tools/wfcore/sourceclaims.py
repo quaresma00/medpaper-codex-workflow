@@ -41,17 +41,25 @@ def mask(project, rel, text):
             key=row.get("citekey"); passage=row.get("text",""); excerpt=row.get("excerpt","")
             record=records.get(key,{})
             try:
+                component_id = row.get("component_id")
+                cache_key = (key, component_id)
+                if component_id:
+                    from .sourcecomponent import component
+                    record = component(project,library[key],record,component_id)
+                    if row.get("locator") != record["locator"]:
+                        raise ValueError("Cite the actual chapter page and locator")
+                    articles[cache_key] = norm(record["excerpt"])
                 fullrel,path=_safe_path(project,row.get("fulltext",""))
                 if (not passage or passage not in text or key not in citekeys(passage)
                         or not row.get("locator") or len(str(row.get("support","")))<20
                         or not fullrel.startswith("06_refs/fulltext/") or record.get("fulltext")!=fullrel
                         or str(row.get("sha256","")).casefold()!=str(record.get("sha256","")).casefold()):
                     raise ValueError("exact cited passage/full-text location/access/hash/support required")
-                if key not in articles:
+                if cache_key not in articles:
                     issues = registered_fulltext_errors(project, library[key], retrievals=retrievals)
                     if issues: raise ValueError("; ".join(issues))
-                    articles[key] = norm(text_of(path))
-                if len(excerpt)<12 or norm(excerpt) not in articles[key]: raise ValueError("excerpt absent from actual original source")
+                    articles[cache_key] = norm(text_of(path))
+                if len(excerpt)<12 or norm(excerpt) not in articles[cache_key]: raise ValueError("excerpt absent from actual original source")
                 source_numbers={m[1].replace("−","-") for m in NUM_RE.finditer(_scrub(excerpt))}
                 claim_numbers={m[1].replace("−","-") for m in NUM_RE.finditer(_scrub(passage))}
                 if not claim_numbers or not claim_numbers.issubset(source_numbers): raise ValueError("cited numbers absent from located original excerpt; no free numeric whitelist")

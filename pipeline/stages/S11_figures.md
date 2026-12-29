@@ -13,8 +13,11 @@ Read every word inside the actual main/supplement image, not only the legend: gr
 axes, panel titles, annotations, statistics-column headers and flow boxes must decode the
 medical finding without code or analysis notes. Apply the existing clinical display
 dictionary to genuine internal codes, preserve necessary method names and state distinctions,
-and record one actual wording/location with its clinical reading in the existing acceptance.
-The current bound SVG helps locate text; a diagnostic PASS is not medical understanding.
+and read the legend with the actual image to check population, comparison and outcome.
+At first production reading record `visible_wording` in the existing
+`display_review.json.final_reviews[ID]`. Include `quote`, exact `locator` from the bound text
+layer, readable `reader_location` and `clinical_reading`. If there is no text layer, describe
+the actual visual location in `locator`. See `reference/medical-reader-presentation.md`.
 No figure, composite or panel subtitles. Before the first render, edit the actual label
 sources into concise medical wording; keep explanatory paragraphs and interpretation out
 of the image. Use `figure-standards.md`'s text policy, including the necessary-label exceptions.
@@ -139,7 +142,9 @@ at each component's outer upper-left corner, separate from clinical titles/facet
 For ggplot components, `medpaper_compose(panels,ncol=N)` with the actual `panels` list is
 an optional route. Specialized grid/grob compositions can keep their suitable implementation;
 inspect independent tag placement in the actual render without rebuilding every panel as ggplot.
-Declare `panel_layout.columns` (and true bounds for irregular grids) in the plan. Inspect
+Declare `panel_layout.columns`. Use measured rendering bounds when available. When layout
+cannot be measured, record the visual tag check in `layout_and_style`. Never estimate equal
+panel heights or widths from the column count. Inspect
 the actual PNG/PDF at planned physical size: unit, denominator, interval/statistical columns,
 clinical group labels and whitespace together. Use existing `display_review.json.final_reviews`
 to bind the actual production render, following `reference/project-benchmarking.md`.

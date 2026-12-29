@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.38.0"
+  version: "1.39.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -11,11 +11,17 @@ metadata:
 The workspace pipeline/pipeline.toml and active stage card own execution. If .venv is
 absent, use uv run --python 3.13 python bootstrap.py.
 
-For v1.38 studies, draft a complete journal-independent paper. Read recent close full
+From v1.38, draft a complete journal-independent paper. Read recent close full
 texts for evidence and display tasks. Withhold publication length, citation and display
 targets from writers. Trace primary and negative findings before the S12 review. At S17
 compare the actual assembled draft, resolve gaps with located evidence, then use S18 and
 explicit S19 approval. Trim only the journal copy after selection.
+
+From v1.39, bind each ambiguous number to its fact and field. Map only explicit internal
+table keys. Finish reconciliation before S12 delegation. Keep local S17 fixes at S17.
+At S19 use the reviewed sources directly or review_round.py present for an author reading
+copy. Scientific confirmation alone never authorizes journal research or submission.
+At S20 record the actual separate request with journal.py select before searching.
 
 Read this workspace's AGENTS.md once, then run tools/wf.py status and tools/wf.py card
 with its .venv/Scripts/python.exe. After compaction use wf handoff. Complete active work,

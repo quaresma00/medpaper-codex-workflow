@@ -111,6 +111,9 @@ def writing_sources(project: Path, *, validate_analysis: bool = True) -> dict[st
     if defects:
         raise ValueError("Analysis replay evidence: " + "; ".join(defects[:5]))
     contract, facts = load(project, CONTRACT), load(project, FACTS)
+    if "interval_rules" in contract:
+        from .intervals import check as check_intervals
+        check_intervals(project,contract,produced=True)
     problems = contract_problems(project, contract)
     if problems:
         raise ValueError("; ".join(problems[:8]))

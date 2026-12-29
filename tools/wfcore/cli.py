@@ -446,6 +446,12 @@ def cmd_advance(args) -> int:
         print("Close the active scoped revision before advancing; --force cannot bypass it.")
         return 2
     stage = pipe.stage(st.current)
+    from . import rebuildhistory
+    try:
+        observed = rebuildhistory.observed(st, pipe, stage)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot inspect prior revision sources: {exc}")
+        return 2
     results = gates.run_stage(pipe, st, proj, stage, reuse=True)
     ok, blocking, _ = gates.summarize(results)
     non_overridable_failures = [r for r in results if r.blocking and
@@ -499,6 +505,11 @@ def cmd_advance(args) -> int:
         print('  .venv/Scripts/python.exe tools/wf.py advance --note "what was produced, what was decided, what is still open"')
         print("A handoff note is how the next session (or the next you, post-compaction) picks this up.")
         return 2
+    try:
+        rebuildhistory.record(st, pipe, stage, observed, results)
+    except (OSError, ValueError) as exc:
+        print(f"Cannot bind rebuilt sources: {exc}")
+        return 2
     if note:
         st.add_note(note, stage.id)
     if not ok and args.force:
@@ -520,6 +531,8 @@ def cmd_advance(args) -> int:
     st.complete(stage.id, nxt.id if nxt else None)
     if nxt:
         print(f"{stage.id} closed. now at {nxt.id} - {nxt.title}")
+        if nxt.id == "S20_journal":
+            print("Scientific approval only. Await separate journal-selection instructions before searching or adapting. Submission is a separate action.")
         print("\nnext:  .venv/Scripts/python.exe tools/wf.py status")
     else:
         print(f"{stage.id} closed. " + _closure(st,proj))
@@ -530,21 +543,21 @@ def cmd_advance(args) -> int:
 def cmd_loop(args) -> int:
     pipe, st, _ = _load()
     if st.data.get("active_revision_round"):
-        from .revision import active
-        revision = active(st.project)
-        if revision and revision.get("schema_version") == 2:
-            print("An active scoped revision cannot reset the stage tail. Extend its plan instead.")
-            return 2
+        print("An active revision cannot reset the stage tail. Finish its recorded work first.")
+        return 2
     target = pipe.resolve(args.to)
     cur = pipe.stage(st.current)
     if target.index > cur.index:
         print(f"{target.id} is ahead of {cur.id}; use advance, not loop")
         return 1
+    from .rebuildhistory import begin
+    try:
+        rebuild = begin(st, pipe, target, args.why)
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        print(f"Cannot start an authorized rebuild: {exc}")
+        return 2
+    st.rewind(target.id, args.why, rebuild=rebuild)
     st.add_note(f"[LOOP] returning to {target.id}: {args.why}", cur.id)
-    reset_ids = [target.id, *[s.id for s in pipe.stages_after(target.id)]]
-    st.reset_forward(reset_ids[1:])
-    st.clear_decisions_for(reset_ids)
-    st.rewind(target.id, args.why)
     print(f"returned to {target.id} - {target.title}")
     print("stages after it are pending again; their artifacts were left untouched")
     return 0

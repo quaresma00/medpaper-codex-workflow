@@ -73,13 +73,14 @@ def _render(project, figure_id, timeout=180):
     profile = load(project)
     from wfcore.clinicalpresentation import profile as production_profile,vocabulary
     production=production_profile(project,journal_mode)
-    labels={}
+    choices={}
     for row in vocabulary(project,journal_mode):
-        labels[row["key"]]=row["label"]
-    internal={}
-    for row in vocabulary(project,journal_mode): internal.setdefault(row["internal"],set()).add(row["label"])
-    labels.update({key:next(iter(values)) for key,values in internal.items() if len(values)==1})
-    policy = {**production,"labels":labels,"spelling": profile.get("spelling") or State(project).config().get("targets", {}).get("spelling", ""), "number_format": profile.get("number_format") or production.get("number_format", {})}
+        if row.get("role","all") not in {"all","figure_label"}: continue
+        for key in {row["key"],row["internal"]}:
+            choices.setdefault(key,set()).add(row["label"])
+    labels={key:next(iter(values)) for key,values in sorted(choices.items()) if len(values)==1}
+    ambiguous=sorted(key for key,values in choices.items() if len(values)>1)
+    policy = {**production,"labels":labels,"ambiguous_labels":ambiguous,"spelling": profile.get("spelling") or State(project).config().get("targets", {}).get("spelling", ""), "number_format": profile.get("number_format") or production.get("number_format", {})}
     policy_files = [path for path in (project/"08_submission/target_journal.json", project/".wf/config.toml") if path.is_file()]
     from analysis.reproduce import renv_context
     context = renv_context(project)

@@ -31,10 +31,13 @@ def _non_count_percentage(claim,catalog):
             raise ValueError("Non-count percentage needs the actual percentage/percentage-point unit in its source")
     return True
 
-def validate(claim,catalog,text,required=True):
+def validate(claim,catalog,text,required=True,*,localized=False):
     from .checks.numbers import _scrub,NUM_RE
-    scrubbed=re.sub(r"\b(?:90|95|99)%\s*(?:credible|prediction|highest posterior density)\s+(?:intervals?|regions?)\b"," ",_scrub(text),flags=re.I)
-    tokens=[token.replace("−","-") for token in re.findall(NUM_RE.pattern+r"\s*%",scrubbed)]
+    if localized:
+        from .attribution import numbers
+        tokens=[s.token.replace("−","-") for s in numbers(text) if s.percentage_point]
+    else:
+        tokens=[token.replace("−","-") for token in re.findall(NUM_RE.pattern+r"\s*%",_scrub(text))]
     rows=claim.get("proportions",[])
     if not rows and not (required and tokens): return []
     if not rows:
@@ -46,6 +49,8 @@ def validate(claim,catalog,text,required=True):
         try:
             fact=catalog[row["fact_id"]]
             if row["fact_id"] not in claim.get("fact_ids",[]): raise ValueError("Percentage fact must belong to this exact claim")
+            if localized and row["numerator_key"] == row["denominator_key"]:
+                raise ValueError("Percentage needs separate executed numerator and denominator fields")
             values=fact["values"]; n=Decimal(str(values[row["numerator_key"]])); d=Decimal(str(values[row["denominator_key"]]))
             value=str(row["reported"]).strip().rstrip("%").replace("−","-"); shown=Decimal(value)
             kind=fact["context"].get("percentage_kind","part_whole")

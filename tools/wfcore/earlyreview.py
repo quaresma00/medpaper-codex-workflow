@@ -138,14 +138,78 @@ def _owner(project, *, assembly=False):
     raise ValueError("Prepare/attach early scientific review at S12 or its scoped owner correction; do not rewind stages")
 
 
-def start(project,executor_id, *, reconsider=False, why=None):
+def current_policy(project):
+    from .state import State, version_tuple
+    return version_tuple(str(State(project).load().data.get("engine_pin", "0"))) >= (1,39,0)
+
+
+def pending_changes(project, record):
+    """Identify both input drift and collateral changes without moving any project files."""
+    from .reviewguard import differences, snapshot
+    now = snapshot(project)
+    inputs_before = record["reviewed_artifacts"]
+    before = record["reading_guard"]
+    selected = {p: now[p] for p in inputs_before if p in now}
+    for rel in inputs_before.keys() - before.keys():
+        path = _safe_path(project,rel)[1]
+        if path.is_file():
+            selected[rel] = _sha256(path)
+    failure = None
+    try:
+        selected = inputs(project, schema=record.get("input_schema","legacy-directory-v1"))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        failure = str(exc) or type(exc).__name__  # Never accept an unreadable selection.
+    other = (now.keys() | before.keys()) - selected.keys() - inputs_before.keys()
+    return {key: value for key, value in {
+        "input_error": failure,
+        "review_inputs": differences(inputs_before, selected),
+        "protected_only": differences({p: before[p] for p in other if p in before},
+                                      {p: now[p] for p in other if p in now})
+    }.items() if value}
+
+
+def start(project,executor_id, *, reconsider=False, why=None, restart=False):
     assembly = _owner(project, assembly=True)
     if not isinstance(executor_id,str) or not executor_id.strip(): raise ValueError("Record the actual executor identity before delegating")
     if type(reconsider) is not bool: raise ValueError("Reconsideration must be an explicit boolean request")
-    if why and not reconsider: raise ValueError("Use --reconsider with --why only for an explicit independent opinion reconsideration")
+    if restart and reconsider:
+        raise ValueError("Restart an interrupted reading separately from reconsidering an attached opinion")
+    if why and not reconsider and not restart: raise ValueError("Use --reconsider with --why only for an explicit independent opinion reconsideration")
+    modern = current_policy(project)
+    if modern:
+        note = _safe_path(project,"07_manuscript/reconciliation.md")[1]
+        if not note.is_file() or not note.read_text(encoding="utf-8").strip():
+            raise ValueError("Complete 07_manuscript/reconciliation.md before independent reading")
     current=inputs(project)
     previous=load(project,RECORD) if (project/RECORD).is_file() else None
-    if assembly:
+    interrupted = None
+    if restart:
+        if not previous or previous.get("report") or not str(why or "").strip():
+            raise ValueError("Restart only a pending review with a specific recovery reason")
+        changed = pending_changes(project, previous)
+        previous_report = _safe_path(project, previous["report_destination"])[1]
+        if not changed and previous_report.is_file():
+            from .reviewguard import extract
+            try:
+                report_evidence(extract(previous_report.read_text(encoding="utf-8")),previous,project)
+            except (ValueError,KeyError,TypeError,IndexError,AttributeError) as exc:
+                changed["unaccepted_report"] = str(exc)[:300] or "Invalid report"
+        if not changed:
+            raise ValueError("No drift. Resume the existing pending review or attach the valid report")
+        if assembly and (not previous.get("assembly_delta") or any(
+                rel not in ASSEMBLY_SECTIONS or rel not in current or rel not in previous["reviewed_artifacts"]
+                for paths in changed.get("review_inputs",{}).values() for rel in paths)):
+            raise ValueError("A changed scientific input outside the original S17 scope needs its actual owner")
+        interrupted = {"id": previous["id"], "reason": why.strip(), "changes": changed,
+                       "status":"stale_unaccepted", "at":datetime.now(timezone.utc).isoformat()}
+        if previous_report.is_file():
+            interrupted.update(path=previous["report_destination"],sha256=_sha256(previous_report))
+    elif modern and previous and not previous.get("report"):
+        drift = pending_changes(project, previous)
+        if drift:
+            raise ValueError("Pending reading has drifted. Preserve the files and use early_review.py restart --why. "
+                             + json.dumps(drift,ensure_ascii=False)[:900])
+    if assembly and not restart:
         if not previous or reconsider:
             raise ValueError("S17 permits only a focused follow-up to an existing scientific review")
         if not previous.get("report"):
@@ -178,7 +242,7 @@ def start(project,executor_id, *, reconsider=False, why=None):
         report_evidence(old_path.read_text(encoding="utf-8"),previous)
         reconsideration={"reason":why.strip(),"previous_review":previous["id"],"previous_report":dict(previous["report"]),
                          "basis":"Same scientific inputs; a new actual independent opinion is required, not an executor override"}
-    if not reconsider and previous and (previous.get("reviewed_artifacts")==current or (previous.get("report") and not _drift(project,previous,current))):
+    if not restart and not reconsider and previous and (previous.get("reviewed_artifacts")==current or (previous.get("report") and not _drift(project,previous,current))):
         # Both pending handoffs and completed unchanged reviews are resumed, not reissued.
         return previous
     schema=previous.get("input_schema","legacy-directory-v1") if reconsider or assembly else _new_input_schema(project)
@@ -186,6 +250,10 @@ def start(project,executor_id, *, reconsider=False, why=None):
     from .reviewguard import snapshot
     from .determinism import content_sha256
     number=int(previous.get("sequence",0))+1 if previous else 1
+    if modern and restart:
+        occupied=[int(p.stem[1:]) for p in (project/".wf/review_inbox").glob("E*.md")
+                  if p.stem[1:].isdigit()]
+        number=max([number,*[i+1 for i in occupied]])
     record={"early_review_version":1,"input_schema":schema,"finding_contract_version":2,"sequence":number,"id":f"E{number:03d}",
             "executor_id":executor_id,"prepared_at":datetime.now(timezone.utc).isoformat(),
             "reviewed_artifacts":current,"reading_guard":snapshot(project),
@@ -196,7 +264,20 @@ def start(project,executor_id, *, reconsider=False, why=None):
             "previous_review":previous.get("id") if previous else None}
     from .presentationdelta import snapshot as presentation_snapshot
     record["presentation_baseline"]=presentation_snapshot(project,current)
-    if assembly:
+    if modern and (project/record["report_destination"]).exists():
+        raise ValueError("The new review destination already exists. Preserve the existing report")
+    if previous and previous.get("interrupted_readings"):
+        record["interrupted_readings"] = previous["interrupted_readings"]
+    if interrupted:
+        record["interrupted_readings"] = [*record.get("interrupted_readings", []), interrupted]
+        if (project/record["report_destination"]).exists():
+            raise ValueError("The new review destination already exists. Preserve the old report")
+        for key in ("assembly_delta", "earlier_reports", "reconsideration"):
+            if key in previous:
+                record[key] = previous[key]
+        record["changed_since_previous"] = sorted(set(previous["changed_since_previous"]) |
+                                                set(record["changed_since_previous"]))
+    if assembly and not restart:
         if (project/record["report_destination"]).exists():
             raise ValueError("The next S17 review destination already exists. Preserve the original report")
         record["assembly_delta"] = dict(prior)
@@ -258,13 +339,22 @@ def attach(project,report):
         raise ValueError("S17 may attach only its own pending scientific delta review")
     _check_previous_reports(project, record)
     if record.get("report"): raise ValueError("An attached independent report is immutable; reuse it or prepare the changed scientific inputs")
-    if inputs(project)!=record["reviewed_artifacts"]:
+    modern = current_policy(project)
+    if modern:
+        drift = pending_changes(project, record)
+        if drift:
+            raise ValueError("Files changed during independent reading. Preserve the current files, inspect status, "
+                             "then restart --why. " + json.dumps(drift,ensure_ascii=False)[:900])
+    if not modern and inputs(project)!=record["reviewed_artifacts"]:
         raise ValueError("Scientific inputs changed during reading; prepare the current version before another actual review")
     from .reviewguard import verify,extract
-    verify(project,record["reading_guard"])
+    if not modern:
+        verify(project,record["reading_guard"])
     text=extract(Path(report).read_text(encoding="utf-8"))
     evidence=report_evidence(text,record,project)
     _,destination=_safe_path(project,record["report_destination"])
+    if modern and destination.exists() and extract(destination.read_text(encoding="utf-8")) != text:
+        raise ValueError("The pending report destination contains another reading. Preserve it and inspect status")
     from .revision import guard_outputs
     guard_outputs(project,[destination,project/RECORD])
     destination.parent.mkdir(parents=True,exist_ok=True)

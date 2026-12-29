@@ -95,3 +95,16 @@ baseline_counts <- function(values, groups = NULL, levels = NULL) {
   }
   out
 }
+
+# Use the production classifier itself. jsonlite must encode missing values as null.
+boundary_probes <- function(rule, classify) {
+    step <- as.numeric(rule$step)
+    endpoints <- as.numeric(unlist(list(rule$lower, rule$upper)))
+    digits <- max(nchar(sub("^.*\\.", "", format(c(step, endpoints), scientific=FALSE, trim=TRUE))))
+    cases <- sort(unique(round(c(endpoints - step, endpoints, endpoints + step), digits)))
+    lapply(c(cases, NA_real_), function(x) {
+        inside <- classify(x)
+        if (!is.logical(inside) || length(inside) != 1L) stop("Return one logical decision per probe")
+        list(value=if (is.na(x)) NULL else x, inside=if (is.na(inside)) NULL else inside)
+    })
+}

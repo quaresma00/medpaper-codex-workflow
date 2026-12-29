@@ -24,6 +24,10 @@ Use `reference/early-scientific-review.md`; no new workflow stage or review ZIP 
 
 ## Independent science review before further writing
 
+Finish reconciliation.md first. If sources changed or the pending reply is truncated, inspect
+`tools/early_review.py status`. Preserve all files. Use `restart --executor-id <actual-id>
+--why "<reason>"` only after fixing input problems and obtain a fresh independent report.
+
 Run `tools/early_review.py start --executor-id <actual-id>`. Delegate exactly one separate
 read-only subagent using the returned actual files and report destination. It reads protocol/
 Methods, executed code/results, tables, rendered figures and recent full-text comparators;

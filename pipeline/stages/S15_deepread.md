@@ -33,10 +33,9 @@ There is no fixed deep-read quantity; substantive coverage, source identity and 
    `06_refs/fulltext/`, and records the route, access basis and file hash in
    `06_refs/fulltext/retrieval_manifest.json`.
 3. If built-in routes fail, continue through available scansci-pdf sources, publisher/author
-   repositories and user-authorized institutional/browser access. For this user's expressly
-   requested Sci-Hub route use the exposed download tool with `scihub_enabled=true`,
-   `strategy="scihub_only"`, `use_tor=false`, `use_vpnsci=false`; do not install networking
-   components or extract cookies as an unrequested fallback. A failed unchanged route is not
+   repositories and currently authorized institutional access. Verify the actual access basis
+   per project. A template, search request or previous user's choice grants no permission.
+   Obtain explicit consent before login or cookie handling. Never change network settings. A failed unchanged route is not
    retried blindly. Inspect the actual tool outcome; never invent download/reading success.
    Register the acquired local copy before reading it:
 ```
@@ -74,6 +73,11 @@ There is no fixed deep-read quantity; substantive coverage, source identity and 
 6. Update the relevant `Introduction points` / `Discussion points` in `03_analysis/notes.md`
    with what the deep reads changed.
    If a deep read overturned an assumption, that is the most valuable output of this stage.
+
+For a chapter in a volume, appendix or author version, use `fulltext.py component`
+as described in reference/scientific-completeness.md. Preserve the original retrieval
+outcome. Bind component_id and locator in notes/index and in any numeric source claim.
+An appendix alone cannot replace reading the selected article.
 
 ## Outputs
 - `06_refs/deepread/deepread_index.json`

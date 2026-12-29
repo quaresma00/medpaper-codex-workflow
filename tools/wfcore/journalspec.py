@@ -69,16 +69,34 @@ def number_text(text: str, config: dict) -> str:
     return text
 
 
-def label_text(text: str, project: Path, *, format_numbers=True) -> str:
+def label_text(text: str, project: Path, *, format_numbers=True, internal_key=None,
+               scope=None, role=None) -> str:
+    """Apply typography to visible text. Only an explicitly keyed label may change meaning."""
+    return label_formatter(project)(text,format_numbers=format_numbers,internal_key=internal_key,
+                                    scope=scope,role=role)
+
+
+def label_formatter(project: Path):
+    """Keep one consistent set of settings per table, without cross-build caching."""
     target = load(project)
     from .state import State
     state = State(project)
     system = target.get("spelling") or state.config().get("targets", {}).get("spelling", "")
-    from .clinicalpresentation import label,profile
+    from .clinicalpresentation import resolve_label,profile,vocabulary
     journal=(project/"08_submission/integration/artifact_plan.json").is_file() and state.exists() and state.load().current.startswith(("S20_","S21_","S22_","S23_","S24_","S25_"))
-    text=label(text,project,journal=journal)
-    text=spelling(text,system)
-    return number_text(text,target.get("number_format") or profile(project,journal).get("number_format", {})) if format_numbers else text
+    numbers = target.get("number_format") or profile(project,journal).get("number_format", {})
+    entries = None
+    def format_label(text, *, format_numbers=True, internal_key=None, scope=None, role=None):
+        nonlocal entries
+        if internal_key is not None and role in {"statistic","identifier","panel_tag"}:
+            raise ValueError(f"Cannot substitute a clinical label for a {role}")
+        if role in {"identifier","panel_tag"}: return text
+        if internal_key is not None:
+            if entries is None: entries=vocabulary(project,journal)
+            text=resolve_label(text,entries,scope,role,internal_key)
+        text=spelling(text,system)
+        return number_text(text,numbers) if format_numbers else text
+    return format_label
 
 
 def admin_scrub(text: str, project: Path, rel: str) -> str:

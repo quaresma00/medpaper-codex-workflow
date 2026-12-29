@@ -74,13 +74,24 @@ used. Each row has unique `key`, `internal`, medical `label`, one-sentence `defi
 backstage, never replacement headings in the paper. Prefer clinical names; letters and
 accepted method terms are not universally banned. Define composites at point of use.
 
-Python `clinicalpresentation.label(value, project, scope=...)` maps an exact key/internal
-name. `journalspec.label_text` and the table writer use it; managed R supplies the same
-keys to `medpaper_label`, which can also be used explicitly for discrete-scale labels.
-Use unique keys when one internal name has different definitions across sources; never
-silently choose a different cohort's label. Do not rename raw variables/model factors or
-alter numeric facts to improve labels. Claims can use the unambiguous clinical display
-name of their original fact. Review actual rendered output, including raster figures.
+An optional dictionary `role` restricts a term to its intended use, such as `header`,
+`row_label`, `title` or `footnote`. Use `clinicalpresentation.label(value, project, scope=...)`
+for explicit Python lookup and `medpaper_label` for R scale labels. Only `figure_label` and
+unrestricted entries are available to R. Use unique keys for ambiguous names. The renderer
+preserves written titles and axis labels apart from typography and retains lookup of
+declared snake_case or dotted keys for existing plotting scripts. Call `medpaper_label`
+explicitly in the plotting source to turn a key into a clinical title or axis label.
+
+The table writer preserves clinical wording apart from typography. Mark only internal text
+cells, for example `internal_cells={"A3":{"key":"trial.arm_a","scope":"trial","expected":"Usual care"}}`.
+Here A3 is the first data row. Its source must equal the chosen dictionary key or internal name.
+Supply the scope when a name occurs in different roles or sources. `expected` is the intended
+visible wording after typography. Declare `identifier_columns` by unique source heading or
+zero-based column index. Statistics and identifiers cannot receive dictionary replacements.
+Use `tables.threeline.preview_table(spec, project)` to review a resolved copy before calling
+`write_table` or `write_workbook` with the original spec. Export checks the actual stored
+strings before replacing the workbook. Inspect the rendered sheet to confirm the heading
+still conveys the intended population, strategy or outcome. Keep model factors and results intact.
 
 Keep source-specific model diagnostics/aggregation steps in supplementary tables unless
 they materially affect interpretation in the main table. A reviewer request to disclose

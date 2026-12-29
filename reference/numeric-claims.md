@@ -103,6 +103,31 @@ its ancestor introductions, never a sibling subgroup's paragraph; a later Valida
 cannot borrow Discovery context. If changed headings make a locator stale, repair only that
 binding and its actual context observations. No new scientific analysis is implied.
 
+### Which number belongs to which finding
+
+From engine pin 1.39 each printed value in Results, Abstract and quantitative table cells
+must resolve to one executed fact and field. The same resolution determines which findings
+are actually visible to a reader. Use precise names in the source, such as `n`, `estimate`,
+`ci_low`, `ci_high`, `p_value`, `median`, `q1` and `q3`. The checker reads the local
+group, comparison, time, outcome, model, unit and denominator, including an ordered
+“respectively” list and the immediately preceding sentence in the same scope. In a
+worksheet it follows the physical row, column and merged headings. A refreshed text
+fingerprint cannot correct a number assigned to the wrong group or interval endpoint.
+
+Unambiguous values need no extra entry. Read any unresolved occurrences against the
+source fields and the actual reader-facing clause. Prefer a natural short clarification
+where the reader would also have to guess. For a genuinely clear but mechanically
+ambiguous occurrence, add `value_bindings` **inside that claim**. For example, in
+“Admissions in the two groups numbered 43 and 21.” the first value could be located as
+`{"occurrence":1,"fact_id":"first_group","field":"n","quote":"numbered 43"}`.
+Use the diagnostic's 1-based numeric occurrence in the clause or cell, counting the point,
+each bound and a P threshold separately. Exclude confidence levels, display numbers and
+literal source time labels. Each quote must occur once, enclose the selected number and
+stay within its own finding. Bind all unresolved occurrences. A local binding cannot
+reverse a visible ordering, override an incompatible field or substitute for checking
+meaning. Recheck the affected clause after editing. An older pin opts into this check for
+an individual claim only by supplying `value_bindings`.
+
 Do not bind a whole section or use all facts as a global whitelist. The guard verifies signed
 numbers, rounded values and P thresholds against the claim's own facts. Common CI confidence
 levels and figure/table labels are not findings; small numbers and P values are not exempt.
@@ -147,6 +172,13 @@ latter. Update this binding alongside the existing deterministic table build, no
 Missing/invalid denominators block; counts, N/A and a CI confidence level do not require a
 fictitious ratio. Existing pinned tables are preserved; an explicit proportion entry is always
 validated, including in older projects. New/changed percentage cells should use this evidence.
+
+For a weighted percentage alongside an observed count, export `unweighted_n` and the
+actual weighted numerator, weighted denominator and percentage separately. Bind the
+percentage to those weighted fields. An explicit printed fraction must match its own
+source numerator and denominator. Repeated equal percentages in different groups still
+need their respective bases. Percentage confidence limits bind to their lower and upper
+fields and do not require additional fictitious count ratios.
 
 A percentage-valued continuous measurement or percentage-point difference is not a patient
 count proportion. Its executed context may identify `percentage_kind: "measurement"` or

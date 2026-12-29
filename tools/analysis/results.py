@@ -96,3 +96,9 @@ def write_results(name: str, payload: dict, *, seed: int, inputs: list[str]) -> 
     if (project / ".wf/state.json").exists():
         record_build(project, out, [script, *(input_path(project, r) for r in inputs)])
     return out
+
+
+def boundary_probes(rule, classify):
+    """Pass the same classifier used on actual observations, including missing values."""
+    from wfcore.intervals import expected
+    return [{"value": x, "inside": classify(x)} for x, _ in expected(rule)]

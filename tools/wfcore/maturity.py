@@ -119,7 +119,11 @@ def _plan(project):
     return tasks, catalog, errors
 
 
-def _visible(project, root, early, final):
+def _visible(project, root, early, final, catalog):
+    from functools import cache
+    from .attribution import resolve, table_context_checker, table_labels
+    from .claims import _locate_claim, _outline
+    from .clinicalpresentation import label as clinical_label
     from .benchmark import display_source
     from .manuscript_scope import chapters, chapter_names
     from .xlsxlite import numeric_cell_values
@@ -131,18 +135,48 @@ def _visible(project, root, early, final):
     if layer == "journal" and (project/"08_submission/submission_requirements.json").is_file():
         aliases = load(project, "08_submission/submission_requirements.json").get("section_aliases", {})
         names.update(v.casefold().strip() for k,v in aliases.items() if k.casefold() == "results")
-    results = text if early else "\n".join(text[start:end] for title,_,start,end in chapters(text) if title in names)
+    results = text if early else "\n".join(text[start:end] for title,start,_,end in chapters(text) if title in names)
     inputs = load(project, root+"/claim_bindings.json")
     rows = list(inputs["claims"])
     if any(not isinstance(r, dict) for r in rows):
         raise ValueError("Invalid claim binding")
     if layer == "journal":
         rows += [r for r in load(project, SCIENCE+"/claim_bindings.json")["claims"] if r.get("cell")]
-    locations = {}
+    locations, problems = {}, []
+    state = State(project).load().data
+    localized = version_tuple(str(state.get("engine_pin") or state["pipeline_version"])) >= (1, 39, 0)
+    label = cache(lambda value: clinical_label(value, project))
+    outline = _outline(results)
+    check_axis = None
+
+    def record(row, location, sheet=None):
+        nonlocal check_axis
+        if row.get("kind") == "unit_scale":
+            return
+        matches = None
+        if localized or "value_bindings" in row:
+            try:
+                if sheet is None:
+                    _, _, scope = _locate_claim(results, row["text"], row, outline)
+                    matches = resolve(row, catalog, label_lookup=label, scope=scope)
+                else:
+                    stub, header = table_labels(sheet, row)
+                    if check_axis is None:
+                        check_axis = table_context_checker(catalog, label)
+                    check_axis(row, stub, header)
+                    matches = resolve(row, catalog, label_lookup=label, header=header)
+            except ValueError as exc:
+                at = f"{row['sheet']}!{row['cell']}" if sheet is not None else row["text"][:70]
+                problems.append(f"{row['path']} {at}: {exc}")
+                return
+        for ident in row.get("fact_ids", []):
+            fields = None if matches is None else {f for key, f in matches if key == ident}
+            locations.setdefault(ident, []).append((location, row["text"], fields))
+
     for row in rows:
-        if row.get("path") == rel and _text(row.get("text")) and row["text"] in results:
-            for ident in row.get("fact_ids", []):
-                locations.setdefault(ident, []).append(("results", row["text"]))
+        if (row.get("path") == rel and _text(row.get("text")) and row["text"] in results
+                and not (row.get("section") and row["section"][0].casefold() == "abstract")):
+            record(row, "results")
     books = {}
     for group in ("main_tables", "supp_tables"):
         for table in plan.get(group, []):
@@ -152,16 +186,23 @@ def _visible(project, root, early, final):
             if not path.casefold().endswith(".xlsx"):
                 continue
             if path not in books:
-                books[path] = {(s,c):str(v) for s,c,v in numeric_cell_values(_safe_path(project,path)[1])}
+                source = _safe_path(project,path)[1]
+                current = {(s,c):str(v) for s,c,v in numeric_cell_values(source)}
+                book = None
+                if localized or any("value_bindings" in r and r.get("path") == path for r in rows):
+                    from openpyxl import load_workbook
+                    book = load_workbook(source, data_only=True)
+                    book.close()
+                books[path] = current, book
             for row in rows:
                 if row.get("path") != path or not row.get("cell") or not row.get("sheet"):
                     continue
                 if table.get("sheet") and table["sheet"] != row["sheet"]:
                     continue
-                current = books[path].get((row["sheet"],row["cell"]))
+                cells, book = books[path]
+                current = cells.get((row["sheet"],row["cell"]))
                 if current is not None and current == row.get("text"):
-                    for ident in row.get("fact_ids", []):
-                        locations.setdefault(ident, []).append((group, current))
+                    record(row, group, book[row["sheet"]] if book else None)
     figures = {e["id"]:(group,e) for group in ("main_figures","supp_figures") for e in plan.get(group,[])}
     readings = {}
     for row in inputs.get("figure_readings", []):
@@ -176,32 +217,18 @@ def _visible(project, root, early, final):
             if not isinstance(fields, list) or not fields:
                 raise ValueError(f"{row['id']}: identify the visible fields for {ident}")
             readings.setdefault(ident, []).append((group,entry["source_results"],fields))
-    return inputs, results, locations, readings
+    return inputs, results, locations, readings, problems
 
 
-def _missing_fields(values, fields, passages):
+def _missing_fields(values, fields, passages, *, legacy=False):
     """Match distinct printed locations, including valid P thresholds and rounded intervals."""
-    from .checks.numbers import NUM_RE, P_RE, _scrub, _matches, _offenders
-    tokens = []
-    for text in passages:
-        line = _scrub(text)
-        if re.fullmatch(r"\s*[<≤]\s*0?\.\d+\s*", line):
-            line = "P" + line.strip()
-        tokens.extend((m[0], True) for m in P_RE.finditer(line))
-        tokens.extend((m[1], False) for m in NUM_RE.finditer(P_RE.sub(" ", line)))
-
-    def matches(field, token, p_label):
-        value = values[field]
-        if not isinstance(value, (float, int)) or isinstance(value, bool):
-            return False
-        if p_label:
-            return (field.casefold() in {"p","pvalue","p_value","adjusted_p","q_value"} and
-                    not _offenders(token, {value}, set(), set(), {value}))
-        return ((value == 0 or float(token.replace("−","-")) != 0) and
-                _matches(token, {float(value)}, set()))
+    from .attribution import field_role, matches, numbers
+    tokens = [slot for text in passages for slot in numbers(text)]
+    roles = {field_role(name) for name in values}
 
     # One rounded estimate cannot also serve as both ends of a confidence interval.
-    options = {f: [i for i,t in enumerate(tokens) if matches(f,*t)] for f in fields}
+    options = {f: [i for i,t in enumerate(tokens) if matches(t, f, values[f], roles=roles, legacy=legacy)]
+               for f in fields}
     occupied = {}
 
     def place(field, seen):
@@ -221,7 +248,9 @@ def reporting_problems(project, *, plan_only=False, early=False, journal=False, 
     tasks, catalog, issues = _plan(project)
     if issues or plan_only:
         return issues
-    inputs, results, locations, readings = _visible(project, JOURNAL if journal else SCIENCE, early, final)
+    inputs, results, locations, readings, errors = _visible(
+        project, JOURNAL if journal else SCIENCE, early, final, catalog)
+    issues.extend(errors)
     if not isinstance(inputs.get("result_passages", {}), dict):
         raise ValueError("result_passages must map reporting question IDs to current Results quotations")
     for task in tasks:
@@ -233,10 +262,16 @@ def reporting_problems(project, *, plan_only=False, early=False, journal=False, 
                 issues.append(f"{key}: explain the actual finding, limitation or changed interpretation in Results")
         for ident, fields in task.get("findings", {}).items():
             fact = catalog[ident]
-            passages = [text for location,text in locations.get(ident,[]) if not main or not location.startswith("supp_")]
+            visible = [(text, seen) for location, text, seen in locations.get(ident, [])
+                       if not main or not location.startswith("supp_")]
+            passages = [text for text, _ in visible]
+            printed = {field for _, seen in visible for field in (seen or [])}
             visual = {field for group,sources,seen in readings.get(ident,[]) if fact["source"] in sources
                       and (not main or group=="main_figures") for field in seen}
-            missing = _missing_fields(fact["values"], [name for name in fields if name not in visual], passages)
+            # New and opted-in rows contributed their exact fields above. Only historical
+            # rows without occurrence-level attribution retain the old magnitude check.
+            missing = _missing_fields(fact["values"], [name for name in fields if name not in visual | printed],
+                                      [text for text, seen in visible if seen is None], legacy=True)
             if missing:
                 where = "main Results or main displays" if main else "Results or displays"
                 issues.append(f"{key}: {ident} {', '.join(missing)} not directly available in {where}")

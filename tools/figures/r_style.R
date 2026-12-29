@@ -49,10 +49,19 @@ medpaper_compose <- function(panels, ncol = 1L, labels = LETTERS[seq_along(panel
 }
 
 # Display strings only: never rename data levels, populations or model objects.
-medpaper_label <- function(value) {
+medpaper_label <- function(value, code_only=FALSE) {
   if (!is.character(value)) return(value)
   policy <- jsonlite::fromJSON(Sys.getenv("MEDPAPER_LABEL_POLICY", "{}"))
-  if (!is.null(policy$labels)) for (key in names(policy$labels)) value[which(!is.na(value) & value == key)] <- policy$labels[[key]]
+  # Preserve existing producer scripts with internal snake_case or qualified keys.
+  # Plain title and axis wording never opts itself into a clinical lookup.
+  eligible <- !code_only | grepl("^[A-Za-z][[:alnum:]]*([_.][[:alnum:]]+)+$", value)
+  if (any(eligible & value %in% policy$ambiguous_labels))
+    stop("Ambiguous figure label. Supply an unambiguous dictionary key for each clinical source.")
+  if (length(policy$labels)) {
+    indices <- match(value, names(policy$labels))
+    selected <- eligible & !is.na(indices)
+    value[selected] <- unlist(policy$labels, use.names=FALSE)[indices[selected]]
+  }
   if (!is.null(policy$spelling) && grepl("^american|^en-us$|^us$", policy$spelling, ignore.case = TRUE)) policy$spelling <- "american"
   if (!is.null(policy$spelling) && grepl("^british|^en-gb$|^uk$", policy$spelling, ignore.case = TRUE)) policy$spelling <- "british"
   pairs <- c(colour="color", colours="colors", centre="center", centres="centers", tumour="tumor", randomised="randomized", analysed="analyzed", modelling="modeling")
@@ -182,6 +191,29 @@ medpaper_text_roles <- function(plot) {
   roles
 }
 
+# Measure the actual component background viewports on the active SVG device.
+# Nested/ambiguous layouts remain visual readings, never an assumed equal grid.
+medpaper_panel_bounds <- function(plot, count) {
+  if (!inherits(plot, "patchwork") || count < 2L) return(NULL)
+  tryCatch({
+    grid::grid.force()
+    view <- grid::grid.ls(viewports=TRUE, grobs=FALSE, print=FALSE)
+    names <- view$name[view$vpPath == "ROOT::layout" & grepl("^background-[0-9]+\\.", view$name)]
+    ids <- as.integer(sub("^background-([0-9]+)\\..*$", "\\1", names))
+    if (!identical(sort(ids), seq_len(count))) return(NULL)
+    size <- grDevices::dev.size("in")
+    bounds <- lapply(names[order(ids)], function(name) {
+      grid::seekViewport(name)
+      on.exit(grid::upViewport(0))
+      lo <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly=TRUE)
+      hi <- grid::deviceLoc(grid::unit(1, "npc"), grid::unit(1, "npc"), valueOnly=TRUE)
+      c(lo$x/size[1], 1-hi$y/size[2], hi$x/size[1], 1-lo$y/size[2])
+    })
+    valid <- function(b) all(is.finite(b)) && all(b >= 0 & b <= 1) && b[1]<b[3] && b[2]<b[4]
+    if (all(vapply(bounds, valid, logical(1)))) bounds else NULL
+  }, error=function(e) NULL)
+}
+
 medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 600,
                          panels = NULL, tiff = FALSE) {
   medpaper_require(c("ggplot2", "jsonlite", "ragg", "svglite", "systemfonts"))
@@ -194,7 +226,7 @@ medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 60
   for (panel in panels) subtitles <- c(subtitles,Filter(function(x) identical(x$role,"subtitle"),medpaper_text_roles(panel)))
   if (length(subtitles)) stop("Figure subtitles are not allowed. Remove the subtitle in plotting source; place needed explanation in the relevant legend, Methods or Results while retaining necessary clinical labels.")
   apply_labels <- function(item) {
-    if (inherits(item, "ggplot")) for (name in c("title", "subtitle", "caption", "x", "y")) if (is.character(item$labels[[name]])) item$labels[[name]] <- medpaper_label(item$labels[[name]])
+    if (inherits(item, "ggplot")) for (name in c("title", "subtitle", "caption", "x", "y")) if (is.character(item$labels[[name]])) item$labels[[name]] <- medpaper_label(item$labels[[name]],code_only=TRUE)
     policy <- jsonlite::fromJSON(Sys.getenv("MEDPAPER_LABEL_POLICY", "{}"))
     if (inherits(item, "ggplot") && length(policy$number_format)) for (scale in item$scales$scales) if (!scale$is_discrete() && inherits(scale$labels, "waiver")) scale$labels <- medpaper_number
     item
@@ -236,6 +268,7 @@ medpaper_save <- function(plot, stem, width = "single", height_mm = 75, dpi = 60
     grid::grid.newpage()
     grid::grid.draw(plot)
   }
+  metadata$panel_bounds <- medpaper_panel_bounds(plot, length(panels))
   grDevices::dev.off()
   # Explicit objects and physical sizes avoid last-plot/device-size surprises.
   ggplot2::ggsave(paste0(output, ".pdf"), plot = plot, device = grDevices::cairo_pdf,

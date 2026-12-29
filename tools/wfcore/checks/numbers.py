@@ -130,18 +130,41 @@ def _matches(token: str, floats: set[float], strings: set[str]) -> bool:
     return False
 
 
+_YEARS = re.compile(r"(?<![\w.])(?:19|20)\d{2}\s*[-–—]\s*(?:19|20)?\d{2}\b(?!\.\d)")
+_STAT_PREFIX = re.compile(
+    r"(?:\b(?:n|counts?|total|sample size|denominator|events?|cases?|CI[s]?|range|median|mean|IQR|"
+    r"confidence intervals?)\s*(?:of|was|were|is|are)?\s*[,:(=<>≤≥]*|[=<>≤≥])\s*$", re.I)
+_UNIT_SUFFIX = re.compile(
+    r"\s*(?:%|/|\b(?:people|participants?|patients?|subjects?|adults?|children|cases?|events?|"
+    r"observations?|records?|visits?|samples?|reports?|person[- ]years?|days?|months?|hours?|"
+    r"mg|g|kg|ml|mmol|mmHg|points?)\b)", re.I)
+INTERVAL_LABEL = (r"\b(?:CIs?|CrIs?|(?:confidence|credible|prediction|highest posterior density)"
+                  r"\s+(?:intervals?|regions?))\b")
+
+
 def _scrub(text: str) -> str:
-    text=normalize_grouping(text)
-    from ..displayrefs import scrub
-    text = scrub(text)
-    text = FENCE_RE.sub(" ", text)
-    text = CITE_RE.sub(" ", text)
-    text = ARTIFACT_RE.sub(" ", text)
-    text = re.sub(r"\b[A-Za-z][A-Za-z0-9]*-\d+[A-Za-z]?\b", " ", text)  # codes, not measurements
-    text = re.sub(r"^[ \t]*#{1,6}[ \t]+[^\r\n]*$", " ", text, flags=re.M)
-    text = re.sub(r"\b(?:90|95|99)%\s*(?:CI|confidence interval)\b", "CI", text, flags=re.I)
-    text = re.sub(r"\b(19|20)\d{2}\s*[-\u2013]\s*(19|20)?\d{2}\b", " ", text)  # not scrubbed values
-    return text
+    """Mask conventions at their actual positions in the grouping-normalized text."""
+    from ..displayrefs import LABEL, _TABLE_SERIES
+
+    def blank(match):
+        return re.sub(r"[^\r\n]", " ", match[0])
+
+    def year_range(match):
+        # Decide before removing thousands separators. N=1999–2010, 1,999–2,010
+        # and 1999–2010 patients must retain both reported values.
+        if _STAT_PREFIX.search(text[:match.start()]) or _UNIT_SUFFIX.match(text[match.end():]):
+            return match[0]
+        return blank(match)
+
+    text = normalize_grouping(_YEARS.sub(year_range, text))
+    for pattern in (_TABLE_SERIES, LABEL, FENCE_RE, CITE_RE, ARTIFACT_RE):
+        text = pattern.sub(blank, text)
+    text = re.sub(r"\b(?!(?:stage|grade|phase|dose|day|month|year)-)[a-z][a-z0-9]*-\d+[a-z]?\b",
+                  blank, text, flags=re.I)
+    text = re.sub(r"^[ \t]*#{1,6}[ \t]+[^\r\n]*$", blank, text, flags=re.M)
+    text = re.sub(r"\b(?:90|95|99)\s*%(?=\s*" + INTERVAL_LABEL + r")", blank, text, flags=re.I)
+    # A named disease is a narrow exception. Keep stage, dose and patient counts.
+    return re.sub(r"\btype[ -]+[12](?=\s+diabetes\b)", blank, text, flags=re.I)
 
 
 def _offenders(text: str, floats, strings, allowed, p_values=None) -> list[tuple[int, str]]:

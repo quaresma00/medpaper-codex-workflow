@@ -13,12 +13,26 @@ def vocabulary(project,journal=False):
     for row in rows:
         if (not isinstance(row,dict) or any(not isinstance(row.get(k),str) or not row[k].strip() for k in ("key","internal","label","definition","scope"))
                 or row["key"] in seen): raise ValueError("Display dictionary needs unique key, internal name, clinical label, definition and source scope")
+        if "role" in row and (not isinstance(row["role"],str) or not row["role"].strip()):
+            raise ValueError("A display dictionary role must be a nonempty string")
         seen.add(row["key"])
     return rows
 
-def label(value,project,scope=None,journal=False):
+def label(value,project,scope=None,journal=False,*,role=None,internal_key=None):
+    """Explicit clinical lookup. A keyed cell must match its source, scope and role."""
     if not isinstance(value,str): return value
-    rows=[r for r in vocabulary(project,journal) if value in {r["key"],r["internal"]} and (scope is None or r["scope"] in {scope,"all"})]
+    return resolve_label(value,vocabulary(project,journal),scope,role,internal_key)
+
+def resolve_label(value,entries,scope,role,internal_key):
+    rows=[r for r in entries if value in {r["key"],r["internal"]}]
+    if internal_key is not None:
+        if scope is None and len({(r["scope"],r.get("role")) for r in rows})>1:
+            raise ValueError("Ambiguous internal name across scopes or roles; declare the intended scope")
+        rows=[r for r in rows if r["key"]==internal_key]
+    rows=[r for r in rows if (scope is None or r["scope"] in {scope,"all"})
+          and (role is None or r.get("role","all") in {role,"all"})]
+    if internal_key is not None and len(rows)!=1:
+        raise ValueError("Internal cell key, source text, scope or role does not match the display dictionary")
     labels={r["label"] for r in rows}
     if len(labels)>1: raise ValueError("Ambiguous source-specific clinical label; pass its unique key/scope")
     return next(iter(labels)) if labels else value

@@ -39,15 +39,36 @@ def out_dir() -> Path:
     return d
 
 
+def _article_destination(name, digest):
+    """A later single-article download cannot replace a shared chapter/volume PDF."""
+    root = out_dir()
+    if Path(name).name != name or (root/name).is_symlink():
+        raise ValueError("Use a local article filename")
+    path = root/name
+    manifest = root/MANIFEST
+    if not manifest.is_file():
+        return path
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    protected = {(eu.project_root()/c["fulltext"]).resolve() for row in data["retrievals"]
+                 for c in row.get("components", [])}
+    if path.resolve() in protected:
+        candidate = path.with_name(f"{path.stem}-article-{digest[:16]}{path.suffix}")
+        if (candidate.is_symlink() or candidate.resolve() in protected
+                or (candidate.exists() and _sha256(candidate) != digest)):
+            raise ValueError("Existing full-text evidence occupies the article location")
+        return candidate
+    return path
+
+
 def _save(name: str, blob: bytes, entry: dict) -> str:
     identity = inspect(entry, blob, Path(name).suffix)
     if identity["status"] == "mismatch":
         raise ValueError("Wrong article identity; previous full text preserved")
-    p = out_dir() / name
+    p = _article_destination(name,hashlib.sha256(blob).hexdigest())
     temporary = p.with_suffix(p.suffix + ".tmp")
     temporary.write_bytes(blob)
     temporary.replace(p)
-    return f"06_refs/fulltext/{name}"
+    return f"06_refs/fulltext/{p.name}"
 
 
 def _now() -> str:
@@ -65,11 +86,10 @@ def _sha256(path: Path) -> str:
 def record_retrieval(entry: dict, result: dict) -> dict:
     """Upsert a machine-verifiable provenance record for a retrieval result."""
     path = out_dir() / MANIFEST
-    try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    except (json.JSONDecodeError, OSError):
-        data = {}
+    data = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     records = {r.get("citekey"): r for r in data.get("retrievals", []) if r.get("citekey")}
+    if len(records) != len(data.get("retrievals", [])):
+        raise ValueError("Reconcile duplicate or unkeyed retrievals before registering an update")
     record = {
         "citekey": entry["citekey"],
         "pmid": entry.get("pmid", ""),
@@ -82,6 +102,8 @@ def record_retrieval(entry: dict, result: dict) -> dict:
         "retrieved_at": _now(),
     }
     prior = records.get(entry["citekey"], {})
+    if prior.get("components"):
+        record["components"] = prior["components"]
     record["attempts"] = [*prior.get("attempts", []), *result.get("attempts", [])]
     for field in ("note", "next_action", "require_pdf"):
         if field in result: record[field] = result[field]
@@ -203,10 +225,10 @@ def fetch_one(entry: dict, *, require_pdf: bool = False) -> dict:
         old = next((r for r in data["retrievals"] if r.get("citekey")==entry["citekey"]),None)
         if old and old.get("access") in {"oa","authorized","external"}:
             from wfcore.packagefreeze import _safe_path
-            from wfcore.refproof import readable_source_errors
+            from wfcore.refproof import registered_fulltext_errors
             local = _safe_path(eu.project_root(),old.get("fulltext",""))[1]
             if (local.is_file() and old.get("sha256")==_sha256(local) and
-                    (not require_pdf or local.suffix.lower()==".pdf") and not readable_source_errors(eu.project_root(),{**entry,"abstract":""})):
+                    (not require_pdf or local.suffix.lower()==".pdf") and not registered_fulltext_errors(eu.project_root(),entry,retrievals=[old])):
                 return {**old,"attempts":[],"note":"Reused the existing identity-confirmed readable file"}
     except (OSError, ValueError, KeyError, TypeError, StopIteration):
         pass
@@ -230,7 +252,7 @@ def fetch_one(entry: dict, *, require_pdf: bool = False) -> dict:
         "fulltext": (best_link or {}).get("source_url") or (f"https://doi.org/{doi}" if doi else ""),
         "source_url": (best_link or {}).get("source_url") or (f"https://doi.org/{doi}" if doi else ""),
         "attempts":attempts,"require_pdf":require_pdf,
-        "next_action":"Try available scansci-pdf multi-source retrieval, including the user's explicitly selected Sci-Hub route; then authorized publisher/institution/browser access. If the required PDF remains unavailable, ask the user for this exact DOI/title/PDF, without silently replacing a necessary source.",
+        "next_action":"Try permitted public sources and confirmed institutional access. Request consent before browser login or cookie handling. If the required PDF remains unavailable, ask the user for this exact DOI/title/PDF, without silently replacing a necessary source.",
         "note":"Built-in routes exhausted; acquisition remains incomplete. A link/abstract is not a deep read. Never label an external copy OA or institution-authorized without evidence.",
     }
 
@@ -255,7 +277,7 @@ PMID {pmid} | DOI {doi}
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="retrieve/register actual full text and unresolved route attempts")
-    ap.add_argument("command", nargs="?", choices=("fetch", "register", "confirm", "attempt"), default="fetch")
+    ap.add_argument("command", nargs="?", choices=("fetch", "register", "confirm", "attempt", "component"), default="fetch")
     ap.add_argument("--require-pdf",action="store_true",help="PDF is necessary for actual figure/layout reading; XML/links do not complete this request")
     ap.add_argument("--outcome",choices=("not_found","failed","login_required","unavailable"),help="actual external tool/browser outcome for attempt")
     ap.add_argument("--note",help="concrete actual failed retrieval reason; never invent an attempted route")
@@ -269,6 +291,12 @@ def main() -> int:
     ap.add_argument("--file", type=Path, help="local PDF/XML/HTML to register")
     ap.add_argument("--access", choices=("oa", "authorized", "external"),
                     help="actual acquisition category; external does not assert OA/license/institutional rights")
+    ap.add_argument("--kind", choices=("chapter", "appendix", "author_manuscript"))
+    ap.add_argument("--source-version")
+    ap.add_argument("--pages", type=int, nargs=2, metavar=("FIRST","LAST"))
+    ap.add_argument("--page", type=int)
+    ap.add_argument("--locator")
+    ap.add_argument("--excerpt")
     ap.add_argument("--source-url", help="landing page or authoritative source URL")
     ap.add_argument("--route", default="external", help="acquisition route, e.g. scansci-pdf")
     ap.add_argument("--authorization-note",
@@ -296,6 +324,16 @@ def main() -> int:
         keys += [i["citekey"] for i in json.loads(dr_path.read_text(encoding="utf-8")).get("selected", [])]
     if not keys:
         eu.die("give at least one --citekey (or --all-deepread)")
+
+    if args.command == "component":
+        if len(keys)!=1 or keys[0] not in entries or not args.file or not args.pages or args.pmid:
+            eu.die("Use one current library citekey, --file and --pages FIRST LAST")
+        from wfcore.sourcecomponent import register
+        try:
+            print("Registered secondary evidence. Component ID: " + register(eu.project_root(),entries[keys[0]],args))
+        except (OSError,KeyError,ValueError,TypeError) as exc:
+            eu.die(str(exc))
+        return 0
 
     if args.command == "attempt":
         if len(keys)!=1 or not args.outcome or len((args.note or "").strip())<20 or args.route=="external":
@@ -352,7 +390,7 @@ def main() -> int:
             with source.open("rb") as stream:
                 if stream.read(4) != b"%PDF":
                     eu.die("file has a .pdf suffix but no PDF signature")
-        dest = out_dir() / f"{key}{suffix}"
+        dest = _article_destination(f"{key}{suffix}",_sha256(source))
         if inspect(entry, source.read_bytes(), suffix)["status"] == "mismatch":
             eu.die("Wrong article identity; registration rejected and previous full text preserved")
         if dest.exists() and source != dest.resolve() and _sha256(dest) != _sha256(source):
