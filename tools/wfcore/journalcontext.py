@@ -148,7 +148,10 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
                    "previous_archive": archive.relative_to(project).as_posix() if archive_created else None}
         from .state import version_tuple
         if State(project).exists() and version_tuple(str(State(project).load().data.get("pipeline_version", "0"))) >= (1,36,0):
-            payload["declaration_schema"] = 1
+            if version_tuple(str(state.data.get("pipeline_version", "0"))) >= (1,40,0):
+                payload.update(declaration_schema=2, abbreviation_schema=1)
+            else:
+                payload["declaration_schema"] = 1
         for path in (project/TARGET,project/CONTEXT): writes[path]=None
         atomic_json(project / TARGET, {**target, **ident})
         atomic_json(project / CONTEXT, payload)
@@ -174,7 +177,13 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
         if State(project).exists():
             state = State(project).load()
             writes[state.file] = state.file.read_bytes()
-            state.clear_decisions_for(["S20_journal", "S22_polish", "S23_package", "S24_package_human_review", "S25_submission_audit"])
+            # The request to start selection belongs to the approved scientific round.
+            # Never carry a previous target decision, guide or upload approval across.
+            request = state.decision("journal_selection_requested") or {}
+            state.clear_decisions_for(["S20_journal", "S22_polish", "S23_package", "S24_package_human_review", "S25_submission_audit"], save=False)
+            if (state.current == "S20_journal" and request.get("stage") == state.current and
+                    request.get("value") in {f"{freeze.get('review_round_id')}/{op}" for op in ("search","target")}):
+                state.data["decisions"]["journal_selection_requested"] = request
             state.data["journal_context_required"] = True
             state.data["active_journal_context_id"] = payload["context_id"]
             state.event("journal_context_started", f"{previous.get('journal', '')} -> {ident['journal']}; context={payload['context_id']}; completed stages and science preserved")

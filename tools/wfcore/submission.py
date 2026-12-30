@@ -43,6 +43,8 @@ def word_count(text: str, *, legacy=False) -> int:
 
 
 def docx_sections(path: Path, aliases: dict | None = None) -> tuple[str, dict[str, str], str]:
+    from .submissionlayout import DECLARATIONS, end_matter_titles, marked_end_matter
+    end_titles = end_matter_titles({})
     with zipfile.ZipFile(path) as archive:
         root = ET.fromstring(archive.read("word/document.xml"))
     if root.find(f".//{W}del") is not None or root.find(f".//{W}ins") is not None:
@@ -76,6 +78,13 @@ def docx_sections(path: Path, aliases: dict | None = None) -> tuple[str, dict[st
         style_id = pstyle.get(W+"val","") if pstyle is not None else ""
         structural = (any(n.startswith("medpaper_section_") for n in markers) if explicit else
                       style_id in {"Heading1","SectionHeading"} if styled else True)
+        role = marked_end_matter(normalized, markers, end_titles) if structural else None
+        if role and (section != "front" or explicit or styled) and (explicit or section != "Abstract"):
+            section = "Abbreviations" if role == "abbr" else DECLARATIONS
+            collected.setdefault(section, [])
+            if role == "item":
+                collected[section].append(text)
+            continue
         if structural and normalized in headings and (explicit or section!="Abstract" or
                 headings[normalized] in ("Keywords","Introduction")):
             section = headings[normalized]

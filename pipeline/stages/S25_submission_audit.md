@@ -6,8 +6,10 @@ First read as a clinician without backstage context. Explain each main display's
 comparison and denominator from the figure or table and its legend alone. Then compare
 with the paper, closest example and evidence. Assess main and supplemental prose, table
 titles/cells/notes and figure labels/marks/legends. As editor, check consistency, missing
-uploads and the substance, placement, details and labels of each required declaration
-on the rendered pages. Distinguish local defects, author tasks, portal tasks and actual
+uploads and the substance, placement, details and labels of each required or elected
+declaration on the rendered pages. Verify each reading scope and any glossary against
+`reference/abbreviations.md` and each destination against `reference/declaration-locations.md`.
+Distinguish local defects, author tasks, portal tasks and actual
 submission. Resolve every actionable finding across the full report. Require a genuine
 complete review with PASS under Verdict. Recheck only affected items after scoped repairs.
 Before delegation verify the freeze and run `tools/package_review.py sync-evidence`.

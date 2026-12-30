@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.39.0"
+  version: "1.40.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -36,6 +36,9 @@ source-specific choices from study_policy.py --questions. At S20 check the curre
 and comparable papers. At S21 ask only an explicitly required missing institutional fact
 for those public sources. Reuse actual answers and never infer approval or waiver.
 Resolve anonymity from the selected journal's current instructions at every transfer.
+Route confirmed facts before choosing declaration headings. Check each required location
+and independent abbreviation scope in actual uploads, including table notes and images.
+Use reference/declaration-locations.md and reference/abbreviations.md when applicable.
 For S20-S25/transfer use reference/journal-adaptation.md and the exact current context.
 Read all declaration policies, run journal.py declarations, and reconcile each applicable
 clause with author facts and its actual final location. Keep portal and author tasks separate.

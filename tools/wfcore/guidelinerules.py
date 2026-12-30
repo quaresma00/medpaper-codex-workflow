@@ -14,7 +14,7 @@ TOPICS = {"article_type", "length", "abstract", "keywords", "references", "figur
 STATUSES = {"required", "recommended", "allowed", "unspecified", "not_applicable"}
 STYLE = {"font_family", "body_font_pt", "title_font_pt", "section_heading_font_pt", "subsection_heading_font_pt",
          "line_spacing", "paragraph_spacing_after_pt", "margins_in", "paper_size", "all_text_black", "external_hyperlinks"}
-PROFILE = {"keywords", "main_text_headings", "line_numbers", "blinded_main_manuscript", "submission_layout"}
+PROFILE = {"keywords", "main_text_headings", "line_numbers", "blinded_main_manuscript", "submission_layout", "abbreviation_policy"}
 METHODS = {"style", "profile", "limit", "uploads", "figure", "csl", "template", "manual", "context", "declaration"}
 
 
@@ -110,6 +110,8 @@ def validate(project, context):
     from .declarations import validate as validate_declarations
     try:
         failures += validate_declarations(project, context, req, source_texts)
+        from .abbreviations import validate_policy
+        failures += validate_policy(project, context, req)
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         failures.append(f"Declaration evidence: {exc}")
     from .submissionlayout import enabled,policy
@@ -160,7 +162,7 @@ def _asset_output_current(receipt, path):
             and receipt.get("content_sha256") == content_digest(path))
 
 
-def measure(project, reviews):
+def measure(project, reviews, *, abbreviation_report=None):
     jc.guard(project);context=jc.current(project);result=[];cache={}
     from .checks import Ctx, get, load_all
     from .state import State
@@ -171,14 +173,16 @@ def measure(project, reviews):
             r=get(name)(Ctx(pipe,state,project,pipe.stage("S23_package"),{"check":name}))
             cache[name]=[] if r.ok else [r.detail]
         return cache[name]
+    from .declarations import selected, final, final_inventory
     for row in rules(project):
         defects=[];kind=row.get("check",{}).get("type");status=row["status"]
+        scoped_terms = kind=='profile' and row['check'].get('field')=='abbreviation_policy'
+        declared = kind=="declaration" and selected(row)
         try:
             if row.get("superseded_by"): pass
-            elif status in {"unspecified","not_applicable"}: pass
             elif kind=="declaration":
-                from .declarations import final
                 final(project, row, cache)
+            elif status in {"unspecified","not_applicable"}: pass
             elif kind=="context":
                 if config_value(project,row["check"])!=row["check"]["value"]: defects.append("current context value differs")
             elif kind=="limit":
@@ -191,6 +195,14 @@ def measure(project, reviews):
                     if counts[field]>row["check"]["value"]: defects.append(f"actual journal inventory {counts[field]} exceeds {row['check']['value']}")
             elif kind=="uploads":
                 defects+=existing("bundle_complete")
+            elif scoped_terms:
+                _uploads(project,row)
+                if abbreviation_report is None:
+                    from .abbreviations import final_check
+                    from .packagefreeze import expected_files
+                    abbreviation_report=final_check(project,load(project,"08_submission/bundle/manifest.json"),expected_files(project))
+                if abbreviation_report["defects"]:
+                    defects.append("Resolve the actual-file abbreviation findings before release")
             elif kind in {"style","profile"}:
                 items,files=_uploads(project,row)
                 for item in items:
@@ -250,12 +262,19 @@ def measure(project, reviews):
                 if not render.is_file() or _sha256(render)!=review.get("render_sha256"): raise ValueError("reviewed render changed")
             else: raise ValueError("unimplemented rule verification cannot pass")
         except (OSError,ValueError,KeyError,TypeError) as exc: defects.append(str(exc))
-        pending = (kind == "declaration" and status == "required" and not row.get("superseded_by")
-                   and row["check"]["at"] in {"author","portal"})
+        pending = (declared and row["check"]["at"] in {"author","portal"} or
+                   scoped_terms and not row.get("superseded_by") and bool((abbreviation_report or {}).get("review")))
         result.append({"rule_id":row["id"],"source_id":row["source_id"],"file":"guide:"+row["id"],
-                       "status":"FAIL" if defects and status=="required" else "WARN" if defects else "PENDING" if pending else "PASS",
+                       "status":"FAIL" if defects and (status=="required" or declared) else "WARN" if defects else "PENDING" if pending else "PASS",
                        "checks":(f"guide clause superseded by observed required portal rule {row['superseded_by']}" if row.get("superseded_by") else
                                  f"current official {context['sources'][row['source_id']].get('source_kind','guide')} {row['topic']} ({status}); {kind or 'no explicit constraint'}")
                                  + (f" {row['check']['field']} / {row['check'].get('at','assessed')}" if kind == "declaration" else ""),
                        "defects":defects})
+    try:
+        defects = final_inventory(project, cache)
+    except (OSError,ValueError,KeyError,TypeError) as exc:
+        defects = [str(exc)]
+    if defects:
+        result.append({"rule_id":"declaration_inventory","file":"guide:declaration_inventory","status":"FAIL",
+                       "checks":"Map actual statements and check the final hierarchy","defects":defects})
     return result

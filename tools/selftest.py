@@ -1673,7 +1673,8 @@ def run_manuscript_docx(proj: Path) -> None:
     state.save()
 
     outcome = gate("abbreviations_centralized", "S21_authors")
-    record("short display abbreviation lists may remain local", outcome.ok, outcome.detail)
+    record("short lists may remain local, inaccessible image text remains a visual review",
+           outcome.label=="WARN" and "Figure1.png" in outcome.detail, outcome.detail)
     captions = proj / "08_submission/integration/table_captions.md"
     captions_good = captions.read_text(encoding="utf-8")
     captions.write_text(captions_good +
@@ -1682,7 +1683,7 @@ def run_manuscript_docx(proj: Path) -> None:
                         "DBP, diastolic blood pressure; CKD, chronic kidney disease.\n",
                         encoding="utf-8")
     outcome = gate("abbreviations_centralized", "S21_authors")
-    record("crowded display abbreviations require centralization", not outcome.ok,
+    record("crowded display abbreviations require centralization", outcome.blocking and "集中缩写表" in outcome.detail,
            outcome.detail[:100])
     captions.write_text(captions_good, encoding="utf-8")
 
@@ -1709,7 +1710,7 @@ def run_manuscript_docx(proj: Path) -> None:
     record("central glossary accepts mixed-case terms and table labels", outcome.ok, outcome.detail)
     scoped_full.write_text("# Discussion\n\nClinical interpretation.\n", encoding="utf-8")
     outcome = get("abbreviations_centralized")(ctx)
-    record("central glossary cannot be omitted from full manuscript", not outcome.ok,
+    record("central glossary cannot be omitted from full manuscript", outcome.blocking,
            outcome.detail[:100])
     shutil.rmtree(scoped)
 
@@ -2419,7 +2420,11 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_numeric_139.py","individual numeric occurrences and factual dimensions"),
+        for script,label in (("test_abbrtext_140.py","reader scopes and actual term definitions"),
+                             ("test_abbreviations_140.py","current guide and final manuscript abbreviations"),
+                             ("test_layout_140.py","journal declaration hierarchy after routing"),
+                             ("test_declarations_140.py","applicable facts and actual declaration locations"),
+                             ("test_numeric_139.py","individual numeric occurrences and factual dimensions"),
                              ("test_display_139.py","table labels, rendered text and panel geometry"),
                              ("test_revision_139.py","validated rebuilds and scoped assembly revisions"),
                              ("test_handoff_139.py","early review recovery, evidence, thresholds and author handoff"),

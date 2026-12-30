@@ -288,6 +288,9 @@ def _word_content(path, project):
     if any(root.find(f".//{W}{change}") is not None for change in ("ins","del")):
         raise ValueError("Resolve tracked changes in the actual final Word file before measuring")
     from .submission import SECTIONS
+    from .submissionlayout import end_matter_titles, marked_end_matter
+    from .journalspec import load as profile
+    end_titles = end_matter_titles(profile(project))
     aliases = _headings(project, True)
     names = {key.casefold() for key in SECTIONS}
     explicit = any(mark.get(W+"name","").startswith("medpaper_section_") for mark in root.iter(W+"bookmarkStart"))
@@ -304,6 +307,10 @@ def _word_content(path, project):
         is_heading = style is not None and style.get(W+"val","") in {"Heading1","SectionHeading"}
         located = any(m.startswith("medpaper_section_") for m in markers) if explicit else is_heading or not styled
         title = re.sub(r"^[\d.\s]+", "", text.rstrip(":")).strip().casefold()
+        if (located and (explicit or section not in {"abstract","front"})
+                and marked_end_matter(title, markers, end_titles)):
+            section = "end_matter"
+            continue
         title = aliases.get(title,title)
         if located and title in names and (explicit or section!="abstract" or title in {"keywords", "introduction"}):
             section = title

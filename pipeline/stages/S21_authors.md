@@ -4,8 +4,9 @@ Read the actual current statement rules, including placements outside end matter
 each author fact and applicable required detail against its evidence. Distinguish ethics
 approval, consent to participate and publication consent. Verify funding roles, conflicts,
 contributions, permissions and access terms when applicable. Do not turn missing facts into
-negative statements or generate a blank Acknowledgements section. Use the journal-adaptation
-guide for details, locations and author-controlled tasks.
+negative statements or generate a blank Acknowledgements section. Use
+`reference/declaration-locations.md` to distinguish required facts, exact placements and
+editorial choices. Resolve pending author items before final production.
 
 Declaration names/order follow the chosen journal's explicit requirements; where silent,
 use the relevant medical convention and already-read comparator papers, not a universal
@@ -32,9 +33,9 @@ acknowledgements, CRediT roles, preprint and prior presentation. Never invent au
 Write the response faithfully to `project/00_input/author_info.json`, then create:
 - `project/08_submission/integration/title_page.md` using the already selected title without offering
   new title options;
-- `project/08_submission/integration/statements.md` headed `Declarations and Statements`, containing
-  user-supplied facts, the exact sections required by the selected journal, and the verified
-  master abbreviation list when consolidation is triggered.
+- `project/08_submission/integration/statements.md` as the working source for the routed
+  statements, with a distinct labelled block for each applicable item. The working heading
+  does not dictate whether a parent heading appears in the submitted paper.
 
 For nonblinded journals the final manuscript starts with title, ordered authors, affiliations,
 correspondence/contact and supplied actual ORCIDs, derived by the builder from author_info.json.
@@ -48,9 +49,11 @@ an ordered list such as `["MD", "PhD"]`. The corresponding name must match an au
 the supplied address and telephone together. Never infer credentials or carry a previous
 journal's extra fields into the new attempt.
 
-If the current guide requires declarations on the title page, cite its exact required clause
-at `submission_layout.evidence.title_page_statements` before sealing the journal profile.
-Under `submission_layout.title_page_statements` select fields in guide order, for example
+For title-page statements, bind the placement of each selected field to its current rule.
+Where placement is allowed or an editorial choice, keep that distinction. A mandatory
+title-page group heading requires its exact clause at
+`submission_layout.evidence.title_page_statements`. Under `submission_layout.title_page_statements`
+select fields in guide order, for example
 `{"heading":"Declarations","fields":[{"field":"funding","label":"Funding"},{"field":"conflicts","label":"Competing interests"}]}`.
 Labels are inline. Include a parent `heading` only when the guide requires one. Use confirmed plain text in `author_info.json` and the
 same text under the corresponding heading in `integration/statements.md`. Resolve missing,
@@ -60,10 +63,13 @@ otherwise on the nonblinded title page in the manuscript. Blinding alone does no
 copying every declaration. Check that other required placements are covered and the anonymous
 manuscript, supplements, comments and metadata do not reveal author identities.
 
-Route each statement to the required location. Merge end matter into the existing section
-between Discussion and References. Upload a separate file only when the guide requires one. Keep the centralized Abbreviations subsection
-in the manuscript, and respect author blinding for administrative content. Do not move Keywords,
-References or Figure legends, or duplicate the Declarations and Statements heading.
+Route each fact to all its documented destinations. A Methods statement may describe
+the data source while a separate availability statement covers access conditions. Keep
+both where required. Register any voluntary content, including author contributions.
+After allocating front-page, Methods, separate-upload and portal items, place only the
+remaining end matter between Discussion and References unless the guide directs otherwise.
+Preserve the required wording, visibility and order. Leave no empty parent heading.
+S22 will normalize the actual headings after routing.
 
 Read the official title-page instructions or journal template to determine whether a reference
 count must appear. Inspect and synchronize the count with the distinct Pandoc citekeys actually
@@ -73,18 +79,15 @@ used in the journal integration manuscript:
 .\.venv\Scripts\python.exe tools/manuscript/reference_count.py sync
 ```
 Normal `sync` updates an existing field but does not invent an optional field. Use `sync --add`
-only when the official guide requires a title-page reference count. The 45--60-paper literature
-library is a research resource, not the number to report on the title page.
+only when the official guide requires a title-page reference count. Never report the
+candidate library size as the cited count.
 
-Preserve the verified abbreviation list prepared at S17. Reconcile any later additions
-across figure legends, table captions and finished workbooks. When there are more than eight
-unique defined terms or a local list exceeds 50 words, keep `## Abbreviations` under
-`# Declarations and Statements`, define every term once, remove all repeated
-`Abbreviations:` blocks from integration legends/captions and the journal-specific table-building copy, regenerate and
-visually check affected workbooks, and insert the Declarations and Statements section
-between Discussion and References in `08_submission/integration/full_manuscript.md`. If the journal explicitly
-requires local definitions, retain them only when `target_journal.json` records
-`abbreviation_placement=local_required` and the official rule URL.
+Reconcile terms carried from S17 against the actual journal text, tables, figures and
+supplements under `reference/abbreviations.md`. Determine the glossary's need, heading
+and location independently. The display-list size guideline concerns display terms only.
+Keep local explanations required by the journal or needed to interpret a display in
+isolation. Shorten redundant lists only where the glossary is an adequate substitute.
+Repair affected integration sources and inspect their regenerated outputs.
 
 ## Outputs
 - `00_input/author_info.json`

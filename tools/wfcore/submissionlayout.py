@@ -30,24 +30,60 @@ def _load(project, rel, default=None):
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else default
 
 
-def _evidence(project, settings, key):
-    from .journalcontext import current
+def _guide_passage(project, context, proof, key, *, minimum=20, texts=None):
     from .guides import normalize
-    proof = settings.get("evidence", {}).get(key)
-    if not isinstance(proof, dict) or proof.get("status") != "required":
-        raise ValueError(f"submission_layout.{key}: a nondefault arrangement needs an explicit required guide clause")
-    context = current(project)
+    texts = {} if texts is None else texts
     try:
-        source = context["sources"][proof["source_id"]]
-        text = _safe_path(project, source["text"])[1]
+        sid = proof["source_id"]
+        if sid not in texts:
+            source = context["sources"][sid]
+            text = _safe_path(project, source["text"])[1]
+            if source.get("context_id") != context["context_id"] or _sha256(text) != source["text_sha256"]:
+                raise ValueError("missing/stale exact guide passage")
+            texts[sid] = normalize(text.read_text(encoding="utf-8")).casefold()
         quote = normalize(proof["quote"])
-        if (source.get("context_id") != context["context_id"] or _sha256(text) != source["text_sha256"] or
-                len(quote) < 20 or quote.casefold() not in normalize(text.read_text(encoding="utf-8")).casefold() or
+        if (len(quote) < minimum or quote.casefold() not in texts[sid] or
                 len(str(proof.get("locator", "")).strip()) < 3):
             raise ValueError("missing/stale exact guide passage")
     except (KeyError, TypeError) as exc:
         raise ValueError(f"submission_layout.{key}: cite the current captured official guide") from exc
     return proof
+
+
+def _evidence(project, settings, key):
+    from .journalcontext import current
+    proof = settings.get("evidence", {}).get(key)
+    if not isinstance(proof, dict) or proof.get("status") != "required":
+        raise ValueError(f"submission_layout.{key}: a nondefault arrangement needs an explicit required guide clause")
+    return _guide_passage(project, current(project), proof, key)
+
+
+def _title_page_evidence(project, settings):
+    """In schema 2 a selected title-page field has its own documented placement basis."""
+    from . import declarations as dec, journalcontext as jc
+    key = "title_page_statements"
+    spec = settings[key]
+    if not dec._strict(project):
+        _evidence(project, settings, key)
+        return
+    context = jc.current(project)
+    evidence = settings.get("evidence", {}).get(key)
+    if spec.get("heading"):
+        _evidence(project, settings, key)
+    elif evidence:
+        _guide_passage(project, context, evidence, key, minimum=15)
+    covered, texts = set(), {}
+    for row in dec.items(_load(project, jc.REQUIREMENTS, {})):
+        c = row["check"]
+        if c.get("at") != "title_page" or not dec.selected(row) or row.get("topic") != "statements":
+            continue
+        field = declaration_key(c["field"])
+        dec._evidence(row, field, "title_page")
+        _guide_passage(project, context, row, key, minimum=15, texts=texts)
+        covered.add((field, c.get("label")))
+    fields = {(declaration_key(c["field"]), c["label"]) for c in spec["fields"]}
+    if fields != covered:
+        raise ValueError("Match each title-page statement to its selected field, label and location evidence")
 
 
 def policy(project: Path, target=None) -> dict:
@@ -66,8 +102,8 @@ def policy(project: Path, target=None) -> dict:
     if tables == "inline": _evidence(project, settings, "tables")
     if separate: _evidence(project, settings, "separate_title_page")
     if "title_page_statements" in settings:
-        _evidence(project, settings, "title_page_statements")
         _statement_blocks(settings["title_page_statements"])  # validate placement before authors are collected
+        _title_page_evidence(project, settings)
     filenames = settings.get("supplement_filenames", {})
     if not isinstance(filenames, dict) or any(not isinstance(k, str) or not isinstance(v, str) or Path(v).name != v for k, v in filenames.items()):
         raise ValueError("supplement_filenames must map actual item IDs/roles to safe exact filenames")
@@ -105,6 +141,259 @@ def _declaration_labels(key, label):
                "funding": ["Funding sources", "Funding statement", "Financial support"],
                "acknowledgements": ["Acknowledgments"], "data_availability": ["Data availability statement"]}
     return {name.strip().rstrip(":").strip().casefold() for name in [key.replace("_", " "), label, *aliases.get(declaration_key(key), [])]}
+
+
+DECLARATIONS = "Declarations and Statements"
+
+
+def _science_titles(target, rules=()):
+    from .journalspec import aliases
+    from .submission import ALIASES, SECTIONS
+    names = {name.casefold() for name in SECTIONS if name != DECLARATIONS}
+    names.update(key for key, name in ALIASES.items() if name != DECLARATIONS)
+    names.update(v.strip().casefold() for k, v in aliases(target).items() if k != DECLARATIONS)
+    if isinstance(rules, dict):
+        names.update(label.strip().casefold() for label, name in rules.get("section_aliases", {}).items()
+                     if name in SECTIONS and name != DECLARATIONS)
+    return names
+
+
+def declaration_parents(target):
+    """Only an explicit journal mapping may group statements under Acknowledgements."""
+    from .journalspec import aliases
+    layout = target.get("submission_layout", {})
+    if not isinstance(layout, dict) or not isinstance(layout.get("declarations", {}), dict):
+        raise ValueError("submission_layout and its declarations must be objects")
+    names = [DECLARATIONS, "Declarations", "Statements and Declarations", "Statements",
+             aliases(target).get(DECLARATIONS), layout.get("declarations", {}).get("heading")]
+    return {name.strip().casefold() for name in names if isinstance(name, str) and name.strip()}
+
+
+def _end_rules(rules):
+    rows = rules.get("guide_rules", []) if isinstance(rules, dict) else rules
+    for row in rows or ():
+        if not isinstance(row, dict) or not isinstance(row.get("check"), dict):
+            continue
+        check = row.get("check", {})
+        if (not row.get("superseded_by") and check.get("type") == "declaration"
+                and check.get("at") == "end_matter"):
+            if not isinstance(check.get("field"), str) or not check["field"].strip():
+                raise ValueError("An end-matter rule needs a declaration field")
+            if not isinstance(check.get("label", ""), str) or re.search(r"[\r\n#]", check.get("label", "")):
+                raise ValueError("End-matter labels must be text")
+            yield row, check
+
+
+def declaration_headings(target, rules=()):
+    """Recognize individual statement headings without promoting front-page labels."""
+    fields = [(key, "") for key in sorted(_STATEMENT_FIELDS)]
+    fields.extend((c["field"], c.get("label", "")) for _, c in _end_rules(rules))
+    result = {}
+    for key, label in fields:
+        name = declaration_key(key)
+        for title in _declaration_labels(key, label):
+            if title and result.setdefault(title, name) != name:
+                raise ValueError(f"Ambiguous end-matter label {title!r}. Resolve the two declaration fields")
+    if (result.keys() | declaration_parents(target)) & _science_titles(target, rules):
+        raise ValueError("Declaration headings must be distinct from scientific chapters")
+    return result
+
+
+def end_matter_titles(target, rules=()):
+    """Use the same identities in Markdown, DOCX bookmarks and Word counts."""
+    central = target.get("abbreviation_policy", {}).get("central", {})
+    result = {n: "item" for n in declaration_headings(target, rules)}
+    result.update({n: "parent" for n in declaration_parents(target)})
+    science = _science_titles(target, rules)
+    for name in ("Abbreviations", "List of abbreviations", central.get("heading", "Abbreviations")):
+        if (not isinstance(name, str) or not name.strip()
+                or name.strip().casefold() in science
+                or result.get(name.strip().casefold()) in {"item", "parent"}):
+            raise ValueError("Use an abbreviation heading distinct from other sections")
+        result[name.strip().casefold()] = "abbr"
+    return result
+
+
+def marked_end_matter(title, markers, titles):
+    """A real H1 may have a journal-specific name. Ignore title-page administration."""
+    if any(m.startswith("medpaper_admin_") for m in markers):
+        return None
+    for role in ("parent", "item", "abbr"):
+        if any(m.startswith("medpaper_section_" + role + "_") for m in markers):
+            return role
+    return titles.get(title)
+
+
+def declaration_settings(project, target=None, rules=None):
+    """Resolve grouping independently of where individual facts must appear."""
+    from .journalspec import aliases
+    target = _load(project, TARGET, {}) if target is None else target
+    if rules is None:
+        rules = _load(project, "08_submission/submission_requirements.json", {})
+    layout = target.get("submission_layout", {})
+    options = layout.get("declarations", {})
+    if not isinstance(options, dict) or set(options) - {"format", "heading"}:
+        raise ValueError("submission_layout.declarations accepts format and heading")
+    mode = options.get("format", "auto")
+    if mode not in {"auto", "flat", "grouped"}:
+        raise ValueError("Use auto, flat or grouped declarations")
+    required = [c["group_heading"] for row, c in _end_rules(rules)
+                if row.get("status") == "required" and c.get("group_heading")]
+    mapping = aliases(target).get(DECLARATIONS)
+    names = [*required, *(v for v in [mapping, options.get("heading")] if v is not None)]
+    if any(not isinstance(name, str) or not name.strip() or re.search(r"[\r\n#]", name) for name in names):
+        raise ValueError("Use one nonempty declaration parent heading")
+    if len({s.strip().casefold() for s in names}) > 1:
+        raise ValueError("Reconcile conflicting declaration headings before building")
+    heading = names[0].strip() if names else DECLARATIONS
+    if heading.casefold() not in declaration_parents(target):
+        raise ValueError("Map the actual group_heading in main_text_headings or submission_layout.declarations.heading")
+    if required or "heading" in options or mode == "grouped":
+        if mode == "flat":
+            raise ValueError("Flat declarations cannot also require a group heading")
+        if not required:
+            _evidence(project, layout, "declarations")
+        mode = "grouped"
+    return {"format": mode, "heading": heading}
+
+
+def _arranged(text, target, rules, settings):
+    """Re-level already routed headings. Never infer, delete or relocate a scientific fact."""
+    from .manuscript_scope import chapters
+    sections = chapters(text)
+    parents = declaration_parents(target)
+    fields = declaration_headings(target, rules)
+    central = target.get("abbreviation_policy", {}).get("central", {})
+    place, label = central.get("position", "auto"), central.get("heading", "Abbreviations")
+    if place not in {"auto", "standalone", "declarations"} or not isinstance(label, str) or not label.strip() or re.search(r"[\r\n#]", label):
+        raise ValueError("Resolve the central abbreviation heading and position")
+    abbr = {label.strip().casefold(), "abbreviations", "list of abbreviations"}
+    if abbr & (fields.keys() | parents | _science_titles(target, rules)):
+        raise ValueError("Declaration and abbreviation headings must be distinct from scientific chapters")
+    standalone = [(start, body, end) for name, start, body, end in sections if name in abbr]
+    if len(standalone) > 1:
+        raise ValueError("Repeated abbreviation heading")
+    if standalone:
+        start, body, end = standalone[0]
+        if not text[body:end].strip():
+            raise ValueError("Empty abbreviation section")
+        if "heading" in central:
+            text = text[:start] + "# " + label + "\n" + text[body:]
+            sections = chapters(text)
+    indices = [i for i, (name, start, _, _) in enumerate(sections)
+               if name in fields or name in parents or (name in abbr and place == "declarations")]
+    if not indices:
+        return text
+    first, last = indices[0], indices[-1]
+    if any(name not in fields and name not in parents and name not in abbr for name, *_ in sections[first:last+1]):
+        raise ValueError("Resolve separated end-matter blocks before rearranging, without moving scientific chapters")
+    if not first or sum(name in parents for name, *_ in sections[first:last+1]) > 1:
+        raise ValueError("Check for a missing manuscript title or repeated declaration heading")
+    entries, glossary = {}, []
+    grouped_source = False
+
+    def include(title, content):
+        title, content = title.strip().rstrip(":").strip(), content.strip()
+        if not content:
+            raise ValueError(f"Empty declaration heading: {title}")
+        name = title.casefold()
+        if name in abbr:
+            glossary.append((label, content))
+            return
+        if name not in fields:
+            raise ValueError(f"Map the end-matter heading {title!r} to its actual declaration field")
+        if fields[name] in entries:
+            raise ValueError(f"Repeated declaration heading: {title}")
+        entries[fields[name]] = (title, content)
+
+    for name, start, body, end in sections[first:last+1]:
+        content = text[body:end].strip()
+        if name not in parents:
+            include(text[start:body].strip().strip("#").strip(), content)
+            continue
+        grouped_source = True
+        # An empty container after routing is removable. Empty individual statements are errors.
+        if not content:
+            continue
+        subs = list(re.finditer(r"(?m)^#{2,6}[ \t]+([^#\r\n].*?)[ \t]*$", content))
+        if not subs or content[:subs[0].start()].strip() or re.search(r"(?m)^ {0,3}(```|~~~)", content):
+            raise ValueError("Identify grouped statements using distinct headings before rearranging")
+        for i, match in enumerate(subs):
+            include(match[1], content[match.end():subs[i+1].start() if i+1<len(subs) else None])
+    if len(glossary) > 1 or (glossary and any(n in abbr for i,(n,*_) in enumerate(sections) if i<first or i>last)):
+        raise ValueError("Repeated abbreviation heading")
+    order, labels = {}, {}
+    for row, check in _end_rules(rules):
+        key = declaration_key(check["field"])
+        if key not in entries or not (row.get("status") == "required" or check.get("included")):
+            continue
+        title = check.get("label", "").strip().rstrip(":").strip()
+        if title and labels.setdefault(key, title) != title:
+            raise ValueError(f"Resolve conflicting end-matter labels for {key}")
+        if "order" in check:
+            rank = check["order"]
+            if (type(rank) is not int or rank < 1 or order.setdefault(key, rank) != rank
+                    or len(set(order.values())) != len(order)):
+                raise ValueError("Resolve duplicate or inconsistent declaration order")
+    ranked = iter(sorted(order, key=order.get))
+    keys = [next(ranked) if key in order else key for key in entries]
+    items = [(labels.get(key, entries[key][0]), entries[key][1]) for key in keys]
+    mode = settings["format"]
+    grouped = bool(items) and (mode == "grouped" or (mode == "auto" and len(items) > 1 and grouped_source))
+    if glossary and place == "declarations":
+        if mode == "flat":
+            raise ValueError("Reconcile flat end matter with the required nested abbreviation position")
+        grouped = True
+    output = ["# " + settings["heading"]] if grouped else []
+    for title, content in items:
+        output.append(("## " if grouped else "# ") + title + "\n\n" + content)
+    for title, content in glossary:
+        output.append(("## " if grouped and place != "standalone" else "# ") + title + "\n\n" + content)
+    start, end = sections[first][1], sections[last][3]
+    return text[:start] + ("\n\n".join(output) + ("\n\n" if text[end:] else "\n") if output else "") + text[end:]
+
+
+def arrange(project, *, apply=False):
+    """Only the journal-integration draft may be changed, before it is rendered."""
+    from . import journalcontext as jc
+    from .declarations import MAIN
+    from .dependencies import guard_build
+    from .revision import guard_outputs, permits
+    from .state import State
+    from .manuscript_scope import chapters
+    from tempfile import NamedTemporaryFile
+    _, path = _safe_path(project, MAIN)
+    if path != project.resolve()/MAIN:
+        raise ValueError("Journal end matter must come from the actual integration source")
+    target, rules = _load(project, TARGET, {}), _load(project, jc.REQUIREMENTS, {})
+    settings = declaration_settings(project, target, rules)
+    raw = path.read_bytes()
+    text = raw.decode("utf-8-sig").replace("\r\n", "\n")
+    revised = _arranged(text, target, rules, settings)
+    result = {"source": MAIN, "changed": text != revised, "applied": False,
+              "headings": [h[0] for h in chapters(revised)[1:]]}
+    if not apply or text == revised:
+        return result
+    state = State(project).load()
+    if state.current != "S22_polish" and not permits(project, "S22_polish"):
+        raise ValueError("Arrange at S22 or inside its scoped revision before submission builds")
+    if not target or not jc.enabled(project):
+        raise ValueError("Establish the active journal context first")
+    guard_build(project)
+    guard_outputs(project, [path])
+    jc.guard(project)
+    with NamedTemporaryFile(dir=path.parent, delete=False, suffix=".tmp") as tmp:
+        tmp.write((revised.replace("\n", "\r\n") if b"\r\n" in raw else revised).encode(
+            "utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8"))
+    candidate = Path(tmp.name)
+    try:
+        if path.read_bytes() != raw or target != _load(project,TARGET) or rules != _load(project,jc.REQUIREMENTS):
+            raise ValueError("Source or journal settings changed while arranging declarations")
+        candidate.replace(path)
+    finally:
+        candidate.unlink(missing_ok=True)
+    result["applied"] = True
+    return result
 
 
 def same_statement(key, actual, value):
@@ -337,16 +626,16 @@ def apply_front(doc, project, role, settings):
         after.addnext(p._p)
 
 
-def declaration_hierarchy(doc, target, role):
+def declaration_hierarchy(doc, target, role, rules=()):
     """Preserve a flat Word outline, but distinguish declaration subheads from the parent."""
     if role not in {"manuscript", "statements", "declarations"}:
         return
-    from .journalspec import aliases
-    parent = "Declarations and Statements"
-    labels = {n.casefold() for n in (parent, "Declarations", "Statements and Declarations",
-                                     "Acknowledgments", "Acknowledgements", aliases(target).get(parent, parent))}
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    titles = end_matter_titles(target, rules)
     inside = False
     pending, parent_pending = "", False
+    seen = set()
     for paragraph in doc.paragraphs:
         text = paragraph.text.strip()
         if not text:
@@ -355,17 +644,33 @@ def declaration_hierarchy(doc, target, role):
         if style == "Heading 1":
             if pending:
                 raise ValueError(f"Empty declaration heading: {pending}")
-            inside = text.casefold() in labels
+            name = text.rstrip(":").casefold()
+            inside = name in titles
+            if inside:
+                if name in seen:
+                    raise ValueError(f"Repeated declaration heading: {text}")
+                seen.add(name)
             pending = text if inside else ""
-            parent_pending = inside
+            parent_pending = titles.get(name) == "parent"
         elif inside and re.fullmatch(r"Heading [2-9]", style):
             if pending and not parent_pending:
                 raise ValueError(f"Empty declaration subheading: {pending}")
-            if pending and text.casefold() == pending.casefold():
+            name = text.rstrip(":").casefold()
+            if name in seen:
                 raise ValueError(f"Repeated declaration heading: {text}")
+            seen.add(name)
             pending = text
             parent_pending = False
             paragraph.style = "Normal"
+            # Leave the visible, non-outline styling intact. Readers of the actual DOCX
+            # still need the boundaries of a nested glossary and adjacent statements.
+            marker = OxmlElement("w:bookmarkStart")
+            marker.set(qn("w:id"), str(55000+len(seen)))
+            marker.set(qn("w:name"), f"medpaper_enditem_{len(seen)}")
+            paragraph._p.insert(1 if paragraph._p.pPr is not None else 0, marker)
+            end = OxmlElement("w:bookmarkEnd")
+            end.set(qn("w:id"), str(55000+len(seen)))
+            paragraph._p.append(end)
             for run in paragraph.runs:
                 run.bold = True
                 run.italic = True

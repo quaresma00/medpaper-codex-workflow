@@ -217,7 +217,7 @@ def _report(ctx: Ctx):
             from ..packagefreeze import _sha256, _safe_path
             if report.get("lint_policy_version")!=2: raise ValueError("language report uses an obsolete policy; rerun lint")
             hashes=report.get("input_hashes",{})
-            from text.polish import CANONICAL_ORDER, LEGACY_SECTION_ORDER
+            from text.polish import CANONICAL_ORDER, LEGACY_SECTION_ORDER, abbreviation_sources
             order=CANONICAL_ORDER if ctx.p("08_submission/integration/full_manuscript.md").is_file() else LEGACY_SECTION_ORDER
             wanted={rel for rel in order if ctx.p(rel).is_file() and ctx.p(rel).stat().st_size>0}
             if set(hashes)!=wanted: raise ValueError("language report does not cover the current manuscript files")
@@ -226,6 +226,8 @@ def _report(ctx: Ctx):
                 if not source.is_file() or _sha256(source)!=digest: raise ValueError(f"language report is stale for {rel}; rerun lint")
             if report.get("linter_sha256")!=_sha256(Path(__file__).resolve().parents[2]/"text/polish.py"):
                 raise ValueError("language diagnostics changed; rerun lint")
+            if report.get("abbreviation_sources") != abbreviation_sources(ctx.project):
+                raise ValueError("abbreviation rules or reader scope changed; rerun lint")
             allow=ctx.p("08_submission/integration/polish_allowlist.tsv")
             if report.get("allowlist_sha256")!=(_sha256(allow) if allow.is_file() else None):
                 raise ValueError("language exceptions changed; rerun lint")

@@ -155,9 +155,15 @@ merely because local files exist; never draft an AI-use disclosure without the e
   that empty end heading and places the actual captions at their planned first-citation anchors.
 - Any title-page reference count must equal the distinct citations actually used in the
   journal integration manuscript; both the Markdown source and generated Word title page are checked.
-- Figure legends only identify and decode the display; they do not restate result direction
-  or numerical findings. Crowded abbreviation lists appear once under `Declarations and
-  Statements > Abbreviations`, unless an explicitly sourced journal rule requires them local.
+- Figure legends identify and decode the display without retelling the results. Under
+  `reference/abbreviations.md`, read each display with its own notes and each separate
+  supplement independently. Inspect labels inside the actual images. Verify required
+  local definitions and the glossary independently, including any links to that glossary.
+  No extracted text means that visual inspection is needed.
+- Use `reference/declaration-locations.md` to check each required or elected statement
+  in the actual files, including repeated destinations and visible headings. Check for
+  missing text, contradictory duplicates, empty groups and identity leaks. Retain actual
+  destinations and any pending portal tasks for the existing S24 review summary.
 - Never invent reviewer contact information or an AI-use disclosure.
 - Do not infer final user approval from this build/QA stage. Present the complete package at
   S24 and preserve any user edits made there.

@@ -37,7 +37,7 @@ NON_OVERRIDABLE_GATES = {
     "citekeys_resolve",
     "revision_rounds_closed",
     "s19_review_release_explicit",
-    "review_round_approved", "submission_measurements_current",
+    "review_round_approved", "submission_measurements_current", "abbreviations_centralized",
     "final_copy_verified",
     "scientific_master_frozen",
     "scientific_master_unchanged",

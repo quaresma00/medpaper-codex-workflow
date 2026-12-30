@@ -15,7 +15,7 @@
 [meta]
 name = "medpaper"
 runtime = "codex"
-version = "1.39.0"
+version = "1.40.0"
 schema = 1
 description = "Medical/clinical research pipeline: idea -> feasibility -> data -> analysis -> artifacts -> manuscript -> submission package."
 
@@ -766,7 +766,7 @@ headings = ["Eligibility screen", "Ranking basis", "Shortlist", "Reject-fallback
 [[stage.gate]]
 check = "json_keys"
 path = "08_submission/target_journal.json"
-keys = ["journal", "issn", "publisher", "scie_indexed", "scie_source_url", "scie_verified_at", "jcr_quartile", "jcr_source", "jcr_verified_at", "integrity_status", "integrity_checked_at", "integrity_sources", "guidelines_url", "guidelines_fetched_at", "abbreviation_placement", "abbreviation_rule_source", "chosen_by_user"]
+keys = ["journal", "issn", "publisher", "scie_indexed", "scie_source_url", "scie_verified_at", "jcr_quartile", "jcr_source", "jcr_verified_at", "integrity_status", "integrity_checked_at", "integrity_sources", "guidelines_url", "guidelines_fetched_at", "chosen_by_user"]
 [[stage.gate]]
 check = "decision_recorded"
 name = "journal_chosen"

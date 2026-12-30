@@ -124,8 +124,9 @@ references each own their topic; this policy contains no historical supersession
 - S17 selects an accurate title and assembles the complete paper before S21 author administration.
   Keywords follow the abstract. References and Figure legends are explicit sections, with each
   legend identifier/title once. Legends decode the display without repeating Results; consolidate
-  crowded abbreviations in Declarations and Statements > Abbreviations unless current journal
-  rules require local definitions. Keep essential units/symbol meanings locally understandable.
+  crowded display abbreviations per reference/abbreviations.md. Keep mandatory local
+  definitions even alongside a central list. Verify first use independently per reading scope.
+  Route declarations per reference/declaration-locations.md before shaping end headings.
 - S16 uses display-free narrative materials and a short six-topic outline before prose. Use one
   clean-context first-draft writer when available; then separately verify against real findings.
   Routine edits remain local. Do not feed own results tables/display identifiers to that writer.

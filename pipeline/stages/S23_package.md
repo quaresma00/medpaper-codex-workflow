@@ -1,7 +1,7 @@
 # S23 - Build and verify only actual journal uploads
 
-Compare the title page, Methods, declarations, letter and forms with current clauses.
-Inspect labels and pagination visually. Verify bibliography locators against real sources.
+Check actual uploads against `reference/declaration-locations.md` and
+`reference/abbreviations.md`. Inspect image text, table notes, pagination and real source locators.
 Run `tools/manuscript/benchmark.py metrics --layer journal --final`. Resolve ambiguous
 counts and required fields. Report pending author and portal tasks separately.
 

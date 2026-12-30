@@ -1,7 +1,10 @@
 # S24 - Author package review, scoped corrections and exact confirmation
 
 Show current file readiness, outstanding author-only decisions and remaining portal steps
-separately. Confirmation applies to the exact package. It cannot certify an external action.
+separately. Show the existing package_human_review.md table of actual declaration
+destinations, basis and pending items. Discuss missing abbreviations, applicable exceptions
+and the central-list decision. Reconcile flagged image text against the actual render.
+Confirmation applies to the exact package. It cannot certify an external action.
 
 S23 already requires executor medical/content/actual-page QA. For new v1.29 projects this
 checkpoint presents those real uploads to the author; it does not commission another

@@ -233,12 +233,9 @@ Methods, supplementary Methods or the main Results/Discussion. A legend is not a
 Methods section; target 40-140 words and keep it below 180 words unless the selected journal
 explicitly requires otherwise.
 
-When more than eight defined abbreviations accumulate across figures and tables, or a local
-list exceeds 50 words or dominates its legend, define
-them once under `Declarations and Statements > Abbreviations` and remove repeated local
-definition blocks. Retain local definitions only when the chosen journal's official guide
-explicitly requires them. Apply this at S17 before independent and user review. Thresholds
-are workflow defaults; medical clarity remains the criterion. Never use the literal down-arrow
+Read actual labels and each corresponding legend together. Follow
+`abbreviations.md` for crowded displays. Keep necessary or required local
+definitions even with a central list. Never use the literal down-arrow
 character as shorthand.
 
 Test: delete the text. If it is still needed to decode an axis, group or symbol, retain it

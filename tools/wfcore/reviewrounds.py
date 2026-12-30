@@ -145,6 +145,13 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
     if record["schema_version"] >= 5:
         from .reviewguard import snapshot
         record["reading_guard"] = snapshot(project)
+    if author_only:
+        # Present the real destinations before asking the author to edit or confirm.
+        notes = _package_notes(project)
+        if notes:
+            lines = [f"# Package author review {record['id']}", "", "作者审阅中，尚未确认。", "",
+                     *[f"- {rel}" for rel in current], "", *notes]
+            _write_summary(project/SCOPES[scope][3], lines)
     save(project, record)
     # Old approval cannot silently release a newly opened round, even with identical files.
     from .state import State
@@ -433,6 +440,12 @@ def _write_summary(path: Path, lines: list[str]) -> None:
     temporary.replace(path)
 
 
+def _package_notes(project):
+    from . import abbreviations, declarations
+    return [line for note in (declarations.summary(project), abbreviations.summary(project)) if note
+            for line in (note,"")]
+
+
 def summary(project: Path, record: dict) -> None:
     scope = record["scope"]
     if record.get("review_kind")=="author_package":
@@ -444,7 +457,7 @@ def summary(project: Path, record: dict) -> None:
             ("User confirmation",json.dumps(record.get("user_decision"),ensure_ascii=False)),
             ("Frozen package","Freeze the exact approved uploads; S25 must actually independently review that freeze.")):
             lines.extend(["## "+heading,"",body,""])
-        _write_summary(project/SCOPES[scope][3], lines)
+        _write_summary(project/SCOPES[scope][3], lines+_package_notes(project))
         return
     headings = ("Materials presented", "Independent verdict", "User-requested revisions", "Revalidation", "Approval to proceed") if scope == "manuscript" else (
         "Package presented", "User modifications", "Revalidation", "User confirmation", "Frozen package")
@@ -465,7 +478,7 @@ def summary(project: Path, record: dict) -> None:
     # This is the concise current handoff. Complete prior rounds remain in .wf, not chat.
     for heading, body in zip(headings, content):
         lines += [f"## {heading}", "", body, ""]
-    _write_summary(project / SCOPES[scope][3], lines)
+    _write_summary(project / SCOPES[scope][3], lines+(_package_notes(project) if scope=="package" else []))
 
 
 def approved(project: Path, scope: str) -> dict:

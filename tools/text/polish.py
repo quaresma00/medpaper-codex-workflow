@@ -150,14 +150,6 @@ SPELLING_PAIRS = [
     (r"\bbehavior(al)?\b", r"\bbehaviour(al)?\b", "behavior/behaviour"),
 ]
 
-# Abbreviations that journals accept without definition.
-NO_DEF_NEEDED = {
-    "CI", "SD", "SE", "SEM", "IQR", "OR", "HR", "RR", "AUC", "ROC", "BMI", "DNA", "RNA",
-    "HIV", "AIDS", "WHO", "USA", "US", "UK", "CT", "MRI", "PET", "ECG", "EKG", "ICU",
-    "BP", "HDL", "LDL", "GFR", "eGFR", "CRP", "TNF", "IL", "PCR", "ELISA", "FDA", "EMA",
-    "NHS", "NA", "SD", "ANOVA", "ROC", "APC", "AI", "ML",
-    "CRediT", "CREDIT", "ORCID",
-}
 STAT_SYMBOLS = ["n", "P", "r", "t", "F", "z", "df"]
 
 
@@ -202,7 +194,8 @@ def allowlist() -> dict[str, str]:
 def style_exception_key(item: dict) -> str:
     """A literal current diagnostic, not a regex or a blanket rule exemption."""
     return ('style|' + str(item.get('file','')) + '|' + str(item.get('kind',''))
-            + '|' + str(item.get('detail',''))).lower()
+            + '|' + str(item.get('detail',''))
+            + ('|' + item['reading_context'] if item.get('reading_context') else '')).lower()
 
 
 def apply_style_exceptions(items: list[dict], allow: dict[str,str]) -> list[dict]:
@@ -218,6 +211,7 @@ def apply_style_exceptions(items: list[dict], allow: dict[str,str]) -> list[dict
     for item in items:
         reason=allow.get(style_exception_key(item),'')
         if (item.get('severity')=='blocking' and item.get('kind') in eligible
+                and not item.get('mandatory')
                 and isinstance(reason,str) and len(reason.strip())>=30):
             item={**item,'severity':'advisory','original_severity':'blocking',
                   'contextual_exception':reason.strip()}
@@ -516,49 +510,81 @@ def lint_spelling(docs: list[tuple[str, str]]) -> list[dict]:
     return out
 
 
-def lint_abbreviations(docs: list[tuple[str, str]]) -> list[dict]:
-    """Define once, on first use, then use consistently. Abstract has its own scope."""
-    out = []
-    for scope, files in (("abstract", ["07_manuscript/abstract.md"]),
-                         ("body", [f for f, _ in docs if "abstract" not in f])):
-        text = "\n".join(body(t) for f, t in docs if f in files)
-        if not text.strip():
+def abbreviation_context(target):
+    """Include only facts that could change an abbreviation reading or its policy."""
+    return {k:target[k] for k in (
+        "journal","issn","article_type","submission_stage","main_text_headings","abbreviation_policy",
+        "abbreviation_placement","abbreviation_rule_source","guidelines_url") if k in target}
+
+
+def _fingerprint(value):
+    return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+
+def abbreviation_sources(project):
+    from wfcore import abbrtext, manuscript_scope
+    from wfcore.journalspec import load
+    from wfcore.packagefreeze import _sha256
+    return {"policy":_fingerprint(abbreviation_context(load(project))),
+            "modules":{m.__name__:_sha256(Path(m.__file__)) for m in (abbrtext,manuscript_scope)}}
+
+
+def lint_abbreviations(docs: list[tuple[str,str]], target=None) -> list[dict]:
+    """Locate first uses in separate reading scopes, preserving the actual file and line."""
+    from wfcore.abbrtext import equivalent, reading_scopes, scan
+    target=target or {}
+    context=abbreviation_context(target)
+    policy=target.get("abbreviation_policy",{})
+    out=[]
+    for scope,parts in reading_scopes(docs,target).items():
+        group=scope.partition(":")[0]
+        rule=policy.get(group,{})
+        mode=rule.get("mode","auto")
+        text="\n\n".join(segment for _,_,segment in parts)
+        findings=scan(text,known=rule.get("define",()),exempt=rule.get("exempt",()))
+        if not findings.uses:
             continue
-        defined: dict[str, int] = {}
-        for m in re.finditer(r"\(([A-Z][A-Za-z0-9]{1,7})s?\)", text):
-            abbr = m.group(1)
-            defined.setdefault(abbr, m.start())
-            if len(re.findall(rf"\({re.escape(abbr)}s?\)", text)) > 1:
-                out.append({"file": f"({scope})", "kind": "abbrev_redefined",
-                            "severity": "blocking",
-                            "detail": f"'{abbr}' is defined more than once in the {scope}"})
-        for abbr, pos in defined.items():
-            uses = [m.start() for m in re.finditer(rf"(?<![\w]){re.escape(abbr)}(?![\w])", text)]
-            before = [u for u in uses if u < pos - 1]
-            if before:
-                out.append({"file": f"({scope})", "kind": "abbrev_used_before_defined",
-                            "severity": "blocking",
-                            "detail": f"'{abbr}' is used before it is defined in the {scope}"})
-            if len(uses) <= 2 and abbr not in NO_DEF_NEEDED:
-                out.append({"file": f"({scope})", "kind": "abbrev_barely_used",
-                            "severity": "advisory",
-                            "detail": f"'{abbr}' is defined but used only "
-                                      f"{max(0, len(uses) - 1)}x afterwards - spell it out instead"})
-        for m in re.finditer(r"(?<![\w(])([A-Z]{2,7})(?![\w)])", text):
-            abbr = m.group(1)
-            if abbr in defined or abbr in NO_DEF_NEEDED or abbr.isdigit():
+        evidence=_fingerprint([context,scope,text])
+        def flag(when,kind,message,mandatory=False):
+            pos=when
+            for rel,line,segment in parts:
+                if pos < len(segment):
+                    break
+                pos-=len(segment)+2
+            line+=segment.count("\n",0,pos)
+            issue={"file":rel,"line":line,"scope":scope,"term":term,"kind":"abbrev_"+kind,
+                   "severity":"blocking" if mandatory else "advisory",
+                   "detail":f"Line {line}, {scope}: '{term}' {message}",
+                   "reading_context":evidence,"mandatory":mandatory}
+            out.append(issue)
+
+        for term,positions in findings.uses.items():
+            definitions=findings.definitions.get(term,[])
+            uncertain=findings.ambiguous_at.get(term,[])
+            if mode=="forbidden":
+                flag(positions[0],"forbidden","is forbidden by the current journal rule",True)
                 continue
-            out.append({"file": f"({scope})", "kind": "abbrev_undefined",
-                        "severity": "blocking",
-                        "detail": f"'{abbr}' is used in the {scope} but never defined there"})
-    seen = set()
-    uniq = []
-    for item in out:
-        k = (item["kind"], item["detail"])
-        if k not in seen:
-            seen.add(k)
-            uniq.append(item)
-    return uniq
+            if term in findings.conflicts:
+                mismatch=next(at for at,name in definitions[1:] if not equivalent(name,definitions[0][1]))
+                flag(mismatch,"conflict","has conflicting expansions: "+
+                     " / ".join(dict.fromkeys(name for _,name in definitions)),True)
+            elif len(definitions)>1:
+                flag(definitions[1][0],"redefined","is expanded again in this reading scope")
+            if mode=="avoid":
+                suffix=" and has no clear expansion at first use" if term in findings.undefined else ""
+                flag(positions[0],"avoid","is discouraged here"+suffix)
+            elif term in findings.undefined and not (mode=="local_required" and definitions):
+                hard=(mode=="first_use" and positions[0] not in uncertain
+                      or mode=="local_required" and not uncertain)
+                if definitions:
+                    flag(positions[0],"used_before_defined","appears before the first expansion",hard)
+                else:
+                    flag(positions[0],"undefined","has no clear expansion here",hard)
+            if uncertain:
+                flag(uncertain[0],"ambiguous","needs a reader to check a possible definition")
+            elif len(definitions)==1 and len(positions)<=2 and group=="body":
+                flag(positions[0],"barely_used","is used very little after its definition. Consider spelling it out")
+    return out
 
 
 def readability(rel: str, text: str) -> dict:
@@ -653,8 +679,8 @@ def cmd_lint(args) -> int:
         style += lint_style(rel, text)
         read.append(readability(rel, text))
     style += lint_spelling(docs)
-    if not args.file:
-        style += lint_abbreviations(docs)
+    from wfcore.journalspec import load
+    style += lint_abbreviations(docs,load(proj))
     style = apply_style_exceptions(style, allow)
 
     tier_a = [x for x in ai if x["tier"] == "A"]
@@ -666,6 +692,7 @@ def cmd_lint(args) -> int:
         "lint_policy_version":2,
         "input_hashes":{rel:_sha256(proj/rel) for rel,_ in docs},
         "linter_sha256":_sha256(Path(__file__)),
+        "abbreviation_sources":abbreviation_sources(proj),
         "allowlist_sha256":_sha256(proj/ALLOWLIST) if (proj/ALLOWLIST).is_file() else None,
         "linted_at": now(),
         "files": [rel for rel, _ in docs],

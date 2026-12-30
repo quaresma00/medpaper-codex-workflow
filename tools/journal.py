@@ -55,6 +55,8 @@ def main():
     declarations = subs.add_parser("declarations",help="locate candidate clauses across current official captures without deciding applicability")
     declarations.add_argument("--field")
     declarations.add_argument("--full", action="store_true")
+    arrange=subs.add_parser("arrange",help="preview journal end-matter headings after routing the individual statements")
+    arrange.add_argument("--apply",action="store_true",help="update only the current S22 journal manuscript")
     subs.add_parser("status",help="bounded context/source status; never a scientific quality verdict")
     subs.add_parser("check",help="verify current guide/context/configuration, without rebuilding")
     review=subs.add_parser("review",help="record actual rendered final-file inspection for a manual rule")
@@ -80,6 +82,9 @@ def main():
         elif args.command=="attach-format": result=journalportal.attach_format(project,args.upload,project/args.file)
         elif args.command=="delivery-files": result=journalportal.delivery_files(project,args.upload)
         elif args.command=="seal": result=jc.seal(project)["seal"]
+        elif args.command=="arrange":
+            from wfcore.submissionlayout import arrange
+            result=arrange(project,apply=args.apply)
         elif args.command=="review": result=gr.record_review(project,args.rule,args.file,args.render,args.observation_file.read_text(encoding="utf-8-sig"))
         elif args.command=="show":
             context=jc.current(project);source=context["sources"][args.source]

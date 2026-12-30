@@ -58,8 +58,10 @@ verify` for the same final-file measurements used at S23/S24.
    or earlier QA. It must perform all three lenses and report exact locations for every
    actionable finding:
    - **Reader comprehension:** passages, terminology, abbreviations, referents, transitions,
-     methods, tables, figures or legends that cannot be understood from the submitted files;
-     contradictions, unexplained logic jumps and claims whose evidence is hard to locate;
+     methods, tables, figures or legends that cannot be understood from the submitted files.
+     Apply `reference/abbreviations.md` separately to the abstract, body, each display with
+     its notes and each standalone supplement. Inspect image text and verify any glossary.
+     Flag contradictions, unexplained logic jumps and claims whose evidence is hard to locate.
    - **Medical presentation:** first explain the question, study unit/comparison, finding
      and limits without relying on scripts or internal labels. Read each actual main and
      supplementary table (title, cells, notes) and figure (labels, marks, legend) as a medical
@@ -76,8 +78,10 @@ verify` for the same final-file measurements used at S23/S24.
      - article type, title page, abstract, keywords, word/reference limits and reference style;
      - any title-page reference count against the distinct citations actually used in the
        manuscript, never against the candidate-library or bibliography-file size;
-     - author/affiliation/correspondence facts, declarations, ethics, funding, conflicts and
-       data-availability consistency across all applicable files, without inventing facts;
+     - author, affiliation, correspondence and declaration facts in every applicable
+       location. Use `reference/declaration-locations.md` to check mandatory repeats,
+       voluntary items, blinding, actual heading order and consistency across files.
+       Keep editorial choices distinct from journal requirements.
      - figure/table callouts, numbering, legends/captions, abbreviations, file types, resolution
        and supplement correspondence;
      - mismatched titles, counts, versions, values, labels, citations or statements between
@@ -173,7 +177,7 @@ Every actionable point in every review section needs a stable ID and disposition
 the must-fix subset. Review neutral actual artifacts; don't prime with the writer's conclusion.
 Use read-only rework preview and actual scoped checks; never infer scientific change from a
 publication label number or silently invalidate author approval. Existing privacy, freezes,
-centralized abbreviations, Word cleanup and final actual-page inspection remain in force.
+scope-specific abbreviation checks, Word cleanup and final actual-page inspection remain in force.
 
 
 

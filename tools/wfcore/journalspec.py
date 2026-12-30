@@ -124,6 +124,16 @@ def admin_scrub(text: str, project: Path, rel: str) -> str:
     from .manuscript_scope import chapters, chapter_names
     names = chapter_names(["Declarations and Statements", "Declarations", "Statements and Declarations",
                            "Funding", "Ethics", "Ethical approval", "Ethics approval", "Ethics statement"], project, rel)
+    if rel == "08_submission/integration/full_manuscript.md":
+        from .submissionlayout import declaration_headings, declaration_parents
+        from .submission import REQUIREMENTS
+        target = load(project)
+        path = project / REQUIREMENTS
+        rules = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        labels = declaration_headings(target, rules)
+        names.update(declaration_parents(target))
+        names.update(title for title, field in labels.items()
+                     if field in {"funding", "ethics_approval", "trial_registration"})
     methods = chapter_names(["Methods", "Materials and methods", "Patients and methods"], project, rel)
     def clean_ethics(block):
         return re.sub(r"(?ims)^#{2,3}[ \t]+(?:Ethics(?: approval| statement)?|Ethical approval)[ \t]*\n.*?(?=^#{1,3}[ \t]|\Z)",

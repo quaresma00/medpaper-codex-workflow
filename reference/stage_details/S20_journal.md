@@ -62,10 +62,10 @@ from a `journal-switch`, which still preserves the same accepted science.
    requirement here and in submission_requirements.json. Do not attach a generic catalogue,
    generate every possible checklist, or turn a recommendation into a mandatory upload.
    Do not add an OSF registration requirement to an ordinary mining/retrospective study.
-   Record the journal's abbreviation-placement rule. Set `abbreviation_placement` in
-   `target_journal.json` to `central` by default. Use `local_required` only when the official
-   guide explicitly requires definitions within every table/figure, and put the exact guide
-   URL and rule in `abbreviation_rule_source`.
+   Follow `reference/abbreviations.md` to capture separate rules for the title, abstract,
+   main text, tables, figures, supplements and glossary in `target_journal.json`.
+   Preserve the source text, applicability and strength of a restriction. A glossary and
+   local definitions may both be required. Reassess the policy on each transfer.
 7. Write `project/08_submission/docx_style.json`. Use the journal's explicit requirements
    for font size, spacing, margins and paper size. All text is always black and external
    hyperlinks are always removed. If the journal is silent, use these medical-manuscript
@@ -91,7 +91,9 @@ from a `journal-switch`, which still preserves the same accepted science.
 }
 ```
 8. Read linked publication policies and run `tools/journal.py declarations`. Resolve each source
-   and field, including required detail, placement and the word-count scope, as described in
+   and field under `reference/declaration-locations.md`. Distinguish mandatory content from
+   prescribed placement, exact wording, visibility, required repetition and order. Record
+   elective items and reasons explicitly. Check the word-count scope under
    `reference/journal-adaptation.md`. Complete source-bound `guide_rules` in submission_requirements.json, run `journal.py seal`
    and `journal.py check`, then derive a pristine journal-specific integration workspace from the accepted scientific
    freeze after the target journal, guideline snapshot and style file are final:
@@ -160,6 +162,6 @@ Every actionable point in every review section needs a stable ID and disposition
 the must-fix subset. Review neutral actual artifacts; don't prime with the writer's conclusion.
 Use read-only rework preview and actual scoped checks; never infer scientific change from a
 publication label number or silently invalidate author approval. Existing privacy, freezes,
-centralized abbreviations, Word cleanup and final actual-page inspection remain in force.
+scope-specific abbreviation checks, Word cleanup and final actual-page inspection remain in force.
 
 

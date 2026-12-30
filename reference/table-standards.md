@@ -63,11 +63,8 @@ sets and analysis populations. Do not compute new results during table productio
 - **Footnotes**: data format (`Data are n (%) unless stated otherwise`), a short abbreviation
   list in alphabetical order, the test used, the meaning of any symbol, and the
   adjustment set for adjusted estimates.
-- **Crowded abbreviations**: when more than eight defined abbreviations occur across figures
-  and tables, or any local list exceeds 50 words or dominates its footnote, define them once
-  at S17 in `Declarations and Statements > Abbreviations`; remove the
-  repeated local abbreviation rows from the table source and regenerate the workbook.
-  An explicitly sourced journal requirement for local definitions overrides this preference.
+- **Abbreviations**. Check actual headings, cells and notes per table under
+  `abbreviations.md`. A central list does not discharge a required local note.
 - **Symbol order** for footnote markers: `*`, `†`, `‡`, `§`, `¶`, `#`, then doubled.
   Reserve `*` for significance if you also use it that way in figures - do not use one
   symbol for two purposes in the same paper.

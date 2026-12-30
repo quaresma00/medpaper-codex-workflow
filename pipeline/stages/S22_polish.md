@@ -26,22 +26,30 @@ the existing fact-preservation checks. The scientific master remains unchanged.
 ```
    The tool snapshots `08_submission/integration/full_manuscript.md` plus its supplementary
    Methods and administrative files. It never snapshots or edits the frozen S19 sources.
-2. Run `tools/text/polish.py lint`, resolve actual structural/house-style defects, assess
+2. Check the routed content against `reference/declaration-locations.md` and the actual
+   guide. In the journal copy only, run `tools/journal.py arrange` to preview the heading
+   order. When a change is needed, use `tools/journal.py arrange --apply` before lint.
+   This adjusts headings and order after routing. It cannot supply missing facts or
+   choose their destinations. Omit an empty group, prefer a direct heading for a lone
+   statement, and allow flat or grouped headings for several. Preserve an explicitly
+   required group even for one item. Verify glossary position, first uses and local
+   definitions independently under `reference/abbreviations.md`.
+3. Run `tools/text/polish.py lint`, resolve actual structural/house-style defects, assess
    wording prompts in their medical context, and align
    abstract structure, spelling, word/reference limits and permitted headings with the
    chosen journal. Preserve medical-journal prose: continuous narrative, calibrated claims,
    concise Methods in the main paper, and detailed implementation only in the supplement.
-3. Keep Keywords immediately after the Abstract. Use the actual selected journal's keyword
+4. Keep Keywords immediately after the Abstract. Use the actual selected journal's keyword
    count and final-output separator, already recorded in the target profile. The scientific
    source's 3-6 comma-delimited convention does not override that journal. Preserve the
    explicit References heading and concise Figure legends at the end.
-4. Run `tools/text/polish.py diff` and `tools/text/polish.py lint` again. Restore and redo
+5. Run `tools/text/polish.py diff` and `tools/text/polish.py lint` again. Restore and redo
    any wording edit that loses or adds a number, citation or artifact reference.
-5. Record substantive changes and retained contextual wording once in the existing revision
+6. Record substantive changes and retained contextual wording once in the existing revision
    item or polish report. No separate `polish_log.md` is required.
    New lint reports bind current sources, linter and exceptions; rerun only this cheap check
    when those inputs change, never analysis or an unrelated Word build.
-6. Read the actual changed passages, neighbouring transitions and journal-required sections.
+7. Read the actual changed passages, neighbouring transitions and journal-required sections.
    Reuse accepted unchanged medical wording; record `polish_reviewed YES` with the actual
    adaptation scope. This is not another whole-paper polish/read. S23 retains the final
    complete medical/content reading and visual QA of the actual uploads.
@@ -50,7 +58,8 @@ the existing fact-preservation checks. The scientific master remains unchanged.
 - `08_submission/integration/polish_report.json`
 
 ## Hard rules
-- Wording only. Never change a number, citekey, artifact reference or conclusion strength.
+- Limit changes to journal wording, order and presentation. Preserve every number,
+  citekey, artifact reference and conclusion strength.
 - Never edit `07_manuscript/full_manuscript.md` or any other frozen scientific-master file to
   meet one journal's requirements. All such presentation changes stay inside
   `08_submission/integration/` and the resulting bundle.

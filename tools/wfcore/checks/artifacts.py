@@ -29,22 +29,17 @@ ABBREVIATION_LABEL_RE = re.compile(
     r"\bAbbreviations?\s*:[ \t]*([^\r\n]*(?:\n(?!\s*\n|\s*#|\s*(?:Figure|Table)\b)[^\r\n]+)*)",
     re.I,
 )
-DEFINITION_RE = re.compile(r"(?:^|;|\n)\s*(?:[-*]\s+)?([A-Za-z][A-Za-z0-9-]{1,24})\s*[,=:]\s*([^;\n]+)")
 
 
 def abbreviation_definitions(text: str) -> dict[str, str]:
-    """Read declared acronym/expansion pairs, including eGFR and HbA1c, not all capitals."""
-    return {m.group(1): m.group(2).strip().rstrip(".")
-            for m in DEFINITION_RE.finditer(text)
-            if any(ch.isupper() for ch in m.group(1)) and m.group(2).strip().rstrip(".")}
+    from ..abbrtext import scan
+    return {term:pairs[0][1] for term,pairs in scan(text,glossary=True).definitions.items()}
 
 
-def central_abbreviations(text: str) -> dict[str, str]:
-    declarations = re.search(r"(?ms)^#\s+Declarations and Statements\s*$\n(.*?)(?=^#\s+|\Z)", text)
-    if declarations is None:
-        return {}
-    match = re.search(r"(?ms)^##\s+Abbreviations\s*$\n(.*?)(?=^##\s+|\Z)", declarations.group(1))
-    return abbreviation_definitions(match.group(1)) if match else {}
+def central_abbreviations(text: str, target=None) -> dict[str, str]:
+    from ..abbreviations import glossary_blocks
+    return {term:value for _,_,content in glossary_blocks(text,target)
+            for term,value in abbreviation_definitions(content).items()}
 
 
 def _plan(ctx: Ctx) -> dict:
@@ -314,85 +309,29 @@ def legend_no_results_restatement(ctx: Ctx) -> Result:
                   f"{len(blocks)} legend(s) have no obvious result claims; semantic review remains required")
 
 
-def _display_sources(ctx: Ctx) -> list[tuple[str, str]]:
-    sources: list[tuple[str, str]] = []
-    for rel in ctx.spec.get("display_text_paths", [LEGENDS, CAPTIONS]):
-        if ctx.p(rel).is_file():
-            sources.append((rel, ctx.read(rel)))
-    for path in ctx.glob("04_tables/main/*.xlsx") + ctx.glob("04_tables/supplementary/*.xlsx"):
-        try:
-            wb = xlsxlite.Workbook(path)
-        except Exception:  # noqa: BLE001 - the table gates report malformed workbooks
-            continue
-        value = "\n".join(text for sheet in wb.sheets for text in sheet.values())
-        sources.append((path.relative_to(ctx.project).as_posix(), value))
-    return sources
-
-
 @check("abbreviations_centralized")
 def abbreviations_centralized(ctx: Ctx) -> Result:
-    """Move a crowded display-item abbreviation list into Declarations and Statements."""
-    sources = _display_sources(ctx)
-    local_labels = sorted({rel for rel, value in sources if ABBREVIATION_LABEL_RE.search(value)})
-    local_defs = {term: expansion for _, value in sources
-                  for match in ABBREVIATION_LABEL_RE.finditer(value)
-                  for term, expansion in abbreviation_definitions(match.group(1)).items()}
-    largest_list = max((len(match.group(1).split()) for _, value in sources
-                        for match in ABBREVIATION_LABEL_RE.finditer(value)), default=0)
-    threshold = int(ctx.target("abbreviation_centralize_threshold", 8))
-    word_threshold = int(ctx.target("abbreviation_local_words_max", 50))
-
-    target = {}
-    if ctx.p("08_submission/target_journal.json").is_file():
-        try:
-            target = ctx.read_json("08_submission/target_journal.json")
-        except json.JSONDecodeError:
-            target = {}
-    placement = str(target.get("abbreviation_placement", "central")).strip().lower()
-    if placement == "local_required":
-        source = str(target.get("abbreviation_rule_source", "")).strip()
-        guide = str(target.get("guidelines_url", "")).strip()
-        if not guide or guide not in source:
-            return Result(False, "abbreviations_centralized",
-                          "local_required override lacks the exact official guidelines URL")
-        return Result(True, "abbreviations_centralized",
-                      "journal-mandated local abbreviation definitions retained with source")
-    if placement != "central":
-        return Result(False, "abbreviations_centralized",
-                      "abbreviation_placement must be central or local_required")
-
-    statements_rel = ctx.spec.get("statements", "07_manuscript/statements.md")
-    statements = ctx.read(statements_rel) if ctx.p(statements_rel).is_file() else ""
-    manuscript_rel = ctx.spec.get("manuscript", "07_manuscript/full_manuscript.md")
-    full = ctx.read(manuscript_rel) if ctx.p(manuscript_rel).is_file() else ""
-    central_defs = central_abbreviations(full or statements)
-    central_present = bool(central_defs)
-    problems: list[str] = []
-    acronyms = set(local_defs) | set(central_defs)
-    refers_to_central = any(re.search(r"abbreviations[^\n]*Declarations and Statements", value, re.I)
-                           for _, value in sources)
-    needs_central = len(acronyms) > threshold or largest_list > word_threshold or refers_to_central
-    if needs_central:
-        if not re.search(r"(?mi)^#\s+Declarations and Statements\s*$", full or statements):
-            problems.append("many display abbreviations require '# Declarations and Statements'")
-        if not central_present:
-            problems.append("many display abbreviations require a '## Abbreviations' master list")
-        missing = sorted(set(local_defs) - set(central_defs))
-        if central_present and missing:
-            problems.append("master list lacks: " + ", ".join(missing[:12]))
-        if local_labels:
-            problems.append("remove repeated local Abbreviations blocks from: " + ", ".join(local_labels[:6]))
-        if not central_abbreviations(full):
-            problems.append("full manuscript lacks the centralized Declarations and Statements/Abbreviations section")
-    elif central_present and local_labels:
-        problems.append("abbreviations are duplicated centrally and in individual figures/tables")
-    if problems:
-        return Result(False, "abbreviations_centralized", "; ".join(problems[:8]))
-    if needs_central:
-        return Result(True, "abbreviations_centralized",
-                      f"{len(acronyms)} display abbreviations are defined once in Declarations and Statements")
-    return Result(True, "abbreviations_centralized",
-                  f"{len(acronyms)} display abbreviation(s); centralization threshold is {threshold}")
+    """Check the active reader material. Never substitute draft text for actual uploads."""
+    from .. import abbreviations as ab
+    from ..packagefreeze import expected_files
+    key="abbreviations_centralized"
+    try:
+        if ctx.stage.id.startswith(("S23","S24","S25")):
+            # submission_measurements_current separately verifies receipt and file identity.
+            report=ab.measured(ctx.project)
+            if not report:
+                report=ab.final_check(ctx.project,ctx.read_json("08_submission/bundle/manifest.json"),
+                                      expected_files(ctx.project))
+        else:
+            report=ab.draft(ctx)
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        return Result(False,key,str(exc))
+    faults,review=report["defects"],report["review"]
+    if faults:
+        return Result(False,key,"；".join(faults[:6]),hints=review[:3])
+    if review:
+        return Result(False,key,"；".join(review[:5]),severity="warn")
+    return Result(True,key,f"已核对可读文字，集中表位置 {report['central']}。图片仍需目视审读。")
 
 
 @check("artifact_refs_consistent")

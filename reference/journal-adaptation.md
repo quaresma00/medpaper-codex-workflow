@@ -173,17 +173,21 @@ Resolve each detected source/field and add requirements missed by search. Read a
 for distinct placements, wording and exceptions. A generic statements row cannot cover them.
 Retain a specific reason for silence or inapplicability, never waive required text for convenience.
 
-Example of one `guide_rules` entry. Use only fields, labels and order actually required.
+For the distinction between a required fact, a journal-specified location and an editorial
+choice see [声明分流与实物核对](declaration-locations.md). This `guide_rules` example assumes
+the current guide explicitly requires this end-matter location and order.
 
 ```json
 {"id":"statement.data","topic":"statements","status":"required","source_id":"<captured id>",
  "quote":"<actual clause from this article's current instructions>","locator":"<heading or page>",
  "check":{"type":"declaration","field":"data_availability","at":"end_matter",
-          "label":"Data availability","order":2,"details":["repository_name"]}}
+          "placement_basis":"guide_required","label":"Data availability","order":2,
+          "details":["repository_name"]}}
 ```
 
 - Use separate rows for each required destination. Values of `at` are `title_page`, `methods`,
-  `end_matter`, `cover_letter`, `statements` (separate upload), `portal` and `author` (only
+  `end_matter`, `cover_letter`, `statements` (separate upload), `supplement` (specify
+  `upload_role` and, for multiple uploads of one role, `upload_file`), `portal` and `author` (only
   `ai_use`, controlled by the author). Never draft or solicit disclosure wording. Portal tasks
   and author-only items stay PENDING outside local checks. A signed form or non-DOCX item uses
   a `manual` check with the field, actual upload roles, reason and current rendered inspection.

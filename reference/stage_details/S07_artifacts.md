@@ -111,7 +111,7 @@ first keep panels from filling up with explanatory text later.
    may remain local. Decide the shared glossary here, before production, using
    `artifact_plan.json` field `abbreviation_policy` (placement and definitions). If more than
    eight different terms accumulate across displays, or one local list exceeds 50 words,
-   plan a central Declarations and Statements glossary. Preserve local units/symbol meanings
+   plan a central scientific glossary per `reference/abbreviations.md`. Preserve local units/symbol meanings
    needed to read each display. S17 assembles and verifies the choice, not a planned table rebuild.
 
 6. Read `reference/efficient-quality.md` and create cheap semantic prototypes for every

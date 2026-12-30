@@ -289,8 +289,10 @@ def normalize_docx(path: Path, style: dict, kind: str) -> None:
     _replace_manual_line_breaks(doc)
     from wfcore.journalspec import apply_docx
     apply_docx(doc, style.get("journal_profile", {}), kind)
-    from wfcore.submissionlayout import declaration_hierarchy
-    declaration_hierarchy(doc, style.get("journal_profile", {}), kind)
+    from wfcore.submissionlayout import declaration_hierarchy, end_matter_titles
+    target, rules = style.get("journal_profile", {}), style.get("declaration_rules", ())
+    declaration_hierarchy(doc, target, kind, rules)
+    end_titles = end_matter_titles(target, rules) if kind in {"manuscript", "statements"} else {}
     if kind == "manuscript":
         from wfcore.journalspec import aliases
         from wfcore.submissionlayout import ensure_legend_page
@@ -316,7 +318,9 @@ def normalize_docx(path: Path, style: dict, kind: str) -> None:
             bookmark = OxmlElement("w:bookmarkStart")
             bookmark.set(qn("w:id"),str(10000+nonempty_seen))
             slug = re.sub(r"[^a-z0-9]+","_",text.casefold()).strip("_")
-            bookmark.set(qn("w:name"),("medpaper_section_"+str(nonempty_seen)+"_"+slug)[:40])
+            role = end_titles.get(text.strip().rstrip(":").casefold())
+            prefix = "medpaper_section_" + (role+"_" if role else "")
+            bookmark.set(qn("w:name"),(prefix+str(nonempty_seen)+"_"+slug)[:40])
             p._p.insert(1 if p._p.pPr is not None else 0,bookmark)
             end = OxmlElement("w:bookmarkEnd"); end.set(qn("w:id"),str(10000+nonempty_seen));p._p.append(end)
         elif re.match(r"^Heading [2-9]$", original, re.I):
@@ -756,6 +760,9 @@ def build(args) -> int:
         tables,table_inputs=submissionlayout.table_entries(project_root())
     profile_path = project_root()/"08_submission/target_journal.json"
     profile_inputs = [profile_path] if profile_path.is_file() else []
+    requirements_path = project_root()/"08_submission/submission_requirements.json"
+    if layout_enabled and args.kind in {"manuscript","statements"} and requirements_path.is_file():
+        profile_inputs.append(requirements_path)
     author_input = project_root()/"00_input/author_info.json"
     if (style.get("journal_profile", {}).get("blinded_main_manuscript") or
             (layout_enabled and args.kind in {"manuscript","title_page"})) and author_input.is_file():
@@ -793,6 +800,8 @@ def build(args) -> int:
     persistent_inputs(project_root(), [*actual_inputs, *([tables_path] if tables_path else [])])
     before = {p:_sha256(p) for p in actual_inputs}
     try:
+        if requirements_path in profile_inputs:
+            style["declaration_rules"] = json.loads(requirements_path.read_text(encoding="utf-8"))
         source_problems = _source_problems(args.kind, args.input)
         if source_problems:
             raise ValueError("; ".join(source_problems))
