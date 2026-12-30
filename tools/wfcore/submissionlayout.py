@@ -108,9 +108,11 @@ def policy(project: Path, target=None) -> dict:
     if not isinstance(filenames, dict) or any(not isinstance(k, str) or not isinstance(v, str) or Path(v).name != v for k, v in filenames.items()):
         raise ValueError("supplement_filenames must map actual item IDs/roles to safe exact filenames")
     if filenames: _evidence(project, settings, "supplement_filenames")
+    from .supplements import resolve
+    supplements=resolve(project,target)
     from .journalrules import blinded
     anonymous = blinded(project, target)
-    return {"figures": figures, "figure_legends":figure_legends, "tables": tables,
+    return {"figures": figures, "figure_legends":figure_legends, "tables": tables, "supplements":supplements,
             "separate_title_page": anonymous or separate,
             "title_page_statements": settings.get("title_page_statements"),
             "blinded": anonymous, "supplement_filenames": filenames}
@@ -991,10 +993,13 @@ def _supplement(item):
                 Path(str(item.get("file",""))).name.startswith("Supplemental_File_"))
 
 
-def manifest_problems(project, manifest):
+def manifest_problems(project, manifest, *, sources=None, supplement_findings=None):
     if not enabled(project): return []
     settings=policy(project); items=[i for i in manifest.get("items",[]) if i.get("upload",True) is not False]
-    problems=[]
+    from .supplements import problems as supplement_problems
+    problems=supplement_problems(project,manifest,sources=sources,config=settings["supplements"])
+    if supplement_findings is not None:
+        supplement_findings.extend(problems)
     manuscripts=[i for i in items if i.get("role")=="manuscript"]
     if manuscripts:
         from .figureuploads import check_destinations
@@ -1033,7 +1038,9 @@ def required_roles(project):
     requirements=_load(project,"08_submission/submission_requirements.json",{})
     if not enabled(project): return requirements.get("required_upload_roles",["manuscript","title_page","cover_letter"])
     settings=policy(project)
-    roles=requirements.get("required_upload_roles",["manuscript","cover_letter"])
+    roles=list(requirements.get("required_upload_roles",["manuscript","cover_letter"]))
+    if main_plan(project).get("supp_tables"):
+        roles.append("supplementary_tables")
     if "title_page" in roles and not settings["separate_title_page"]:
         raise ValueError("A separate title-page upload needs actual blinding or an explicit current-guide layout requirement")
     return list(dict.fromkeys([*roles,*(["title_page"] if settings["separate_title_page"] else [])]))

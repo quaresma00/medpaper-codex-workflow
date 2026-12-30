@@ -19,6 +19,10 @@ def _path(project: Path, value: str) -> Path:
 
 
 def command(project: Path, rel: str, receipt: dict) -> list[str]:
+    if (receipt.get("tool")=="tools/journal.py" and
+            receipt.get("parameters",{}).get("operation")=="supplement-tables"):
+        return [sys.executable,str(Path(__file__).resolve().parents[1]/"journal.py"),
+                "--project",str(project),"supplement-tables","--output",rel,"--apply"]
     if receipt.get("tool") != "tools/manuscript/build_docx.py":
         raise ValueError(f"{rel}: no supported recorded builder; run its real producer explicitly")
     params = receipt.get("parameters", {})
@@ -139,7 +143,7 @@ def run(project: Path, *, dry: bool = False, execute=None, only=None) -> int:
     if state.current == "S24_package_human_review" and jobs and not active(project):
         raise ValueError("Open and seal the source revision before rebuilding an approved package")
     if not jobs:
-        print("No stale managed DOCX uploads; no build or repeated QA was run")
+        print("No stale managed uploads; no build or repeated QA was run")
         return 0
     tools = Path(__file__).resolve().parents[1]
     log = project / ".wf/logs/rebuild.log"
@@ -163,7 +167,7 @@ def run(project: Path, *, dry: bool = False, execute=None, only=None) -> int:
         for row in jobs:
             step(row["output"], row["command"])
         if only:
-            print(f"Rebuilt {len(jobs)} selected DOCX upload(s) and actual consumers. Package measurements and affected visual review remain pending.")
+            print(f"Rebuilt {len(jobs)} selected upload(s) and actual consumers. Package measurements and affected visual review remain pending.")
             return 0
         step("DOCX audit", [sys.executable, str(tools/"manuscript/build_docx.py"), "audit",
              "--manifest", str(project/"08_submission/bundle/manifest.json"),

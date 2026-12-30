@@ -34,7 +34,10 @@ verify that its hierarchy and wrapped text survived conversion; file generation 
 - **Main tables**: one xlsx per table, `04_tables/main/Table1.xlsx`, sheet named `Table 1`.
 - **Supplementary tables**: a single workbook,
   `04_tables/supplementary/supplementary_tables.xlsx`, one sheet per table, sheets named
-  `Table S1`, `Table S2`, ... The gate rejects supplementary tables spread across files.
+  `Table S1`, `Table S2`, ... At S23 deliver the same organization from actual approved sources through
+  `journal.py supplement-tables`. Preserve each title, units, summary, abbreviations and
+  footnotes on its own sheet. Inspect each actual output at readable size. A Word alternative
+  requires the current journal to exclude Excel. See `journal-adaptation.md`.
 
 ## A table is for the reader, not a dump of the analysis
 

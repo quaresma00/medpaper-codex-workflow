@@ -290,8 +290,9 @@ def _docx_text(root) -> str:
 
 
 def _docx_legend_problems(root, expected: list[str], cap: int, heading="Figure legends") -> list[str]:
+    from ..supplements import before_list
     paragraphs: list[tuple[str, str]] = []
-    for p in root.findall(".//w:p", NS):
+    for p in before_list(root):
         text = "".join(t.text or "" for t in p.findall(".//w:t", NS)).strip()
         pstyle = p.find("w:pPr/w:pStyle", NS)
         style_id = "" if pstyle is None else pstyle.get(f"{{{W}}}val", "")
@@ -471,7 +472,7 @@ def _audit_docx(path: Path, style: dict, role: str,
             problems.extend(check_pairs(path, Path(style["journal_project"]), legend_cap))
         except (OSError, ValueError, KeyError) as exc:
             problems.append(str(exc))
-    if role == "supplementary" and root.findall(".//w:tbl", NS):
+    if role in {"supplementary","supplementary_methods"} and root.findall(".//w:tbl", NS):
         problems.append(
             f"{path.name}: supplementary Methods contains a table instead of a separate "
             "three-line supplementary table"
@@ -535,7 +536,8 @@ def docx_bundle_ready(ctx: Ctx) -> Result:
         if not any(p.suffix.casefold() == ".docx" for p in roles.get(role, [])):
             problems.append(f"no DOCX for required role '{role}'")
     if ctx.p(supplementary_rel).exists():
-        if not any(p.suffix.casefold() == ".docx" for p in roles.get("supplementary", [])):
+        if not any(p.is_file() and p.suffix.casefold()==".docx"
+                   for role in ("supplementary","supplementary_methods") for p in roles.get(role,[])):
             # An explicit current-journal PDF prose role overrides the default
             # supplementary Word upload; its actual PDF and source stay bound.
             pdfs=roles.get("supplementary_methods",[])

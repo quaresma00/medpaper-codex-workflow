@@ -14,13 +14,13 @@ guide clauses on the final rendered pages.
 In `bundle/manifest.json` record the active `journal_context_id`, project-relative paths
 with forward slashes and boolean upload flags. Keep Office lock files out of the list.
 
-Follow `submission_layout`. Use author_info for nonblinded front matter. Upload a separate
-title page only if required or blinded. Default to separate images, one table per page after
-References, then legends. Only explicit guide requirements override placement or supplement
-names (`Supplemental_File_<n>_<description>.<ext>`). Handle images and captions separately.
-For a combined supplement use the Word builder with `--kind supplementary_figures`. When it
-carries S legends, select main legends for the article. Verify each image against its legend.
-Keep required individual images or PDF. See S23 details for split delivery.
+Follow `submission_layout`. Use author_info on the nonblinded first page. Separate title
+page only if required or blinded. Default to separate images, one table per page after
+References, then legends. Only explicit requirements override placement or descriptive
+`Supplemental_File_<n>_<description>.<ext>` names. Pair figures and legends via
+`--kind supplementary_figures` where allowed. Keep main legends in the article.
+Use `journal.py supplement-tables` for one XLSX, one sheet per supplementary table unless
+excluded. Check `journal.py supplements`. Only a required list goes into Word. See details.
 
 Use managed R rendering then matching figure QC sequentially. Pending jobs/IO locks remain
 incomplete. Keep process logs in .wf/processes or .wf/logs, outside disposable scratch.

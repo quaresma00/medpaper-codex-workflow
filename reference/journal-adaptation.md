@@ -281,6 +281,40 @@ into supplementary Methods or create files the journal does not request.
 .\.venv\Scripts\python.exe tools/manuscript/journal_workspace.py init
 ```
 
+### Supplementary material and file lists
+
+Use **Supplementary Material** and **Supplementary File** as the neutral inventory heading
+and item label. Use a publisher term such as *Supplemental Digital Content* only when the
+current instructions use it. A portal category alone does not require an extra manuscript
+section. Do not upload a separate inventory by default. For a required end-of-manuscript
+file list, set `submission_layout.supplement_list` with `heading`, `label` and
+`in_manuscript: true`. Supply the exact current `evidence.supplement_list` with
+`status`, `source_id`, `locator` and `quote` including the actual list requirement.
+When only terminology is specified, keep `in_manuscript` false. Reassess on transfer.
+
+At S22, map each `supp_tables` entry in the journal plan to its approved `source_file` and
+`source_sheet`. Set `file` to the common upload path and `sheet` to its label, e.g. Table S1.
+Keep the source workbooks distinct from the outputs. Reconcile renumbering in journal
+sources. Preserve the frozen scientific originals. At S23 freeze the real manifest before
+Word production. Include only actual uploads. Use the roles `supplementary_methods`
+(legacy `supplementary` accepted for prose), `supplementary_figures` for paired images and
+legends, and `supplementary_tables` for one XLSX. Record the plan and actual source workbooks
+under `source_files`. Exclude unrelated sheets, identifying metadata, formulas and links.
+Check the output and each sheet's print preview. Use the correct actual file number.
+
+```powershell
+./.venv/Scripts/python.exe tools/journal.py supplement-tables --output 08_submission/bundle/Supplemental_File_3_Supplementary_Tables.xlsx --apply
+./.venv/Scripts/python.exe tools/journal.py supplements
+```
+
+When Excel is excluded, record the permitted extensions in
+`submission_requirements.json` under `upload_formats.supplementary_tables`, the selected
+extension in `submission_layout.supplement_tables_format`, and the required clause in
+`submission_layout.evidence.supplement_tables_format`. If both Word and Excel are allowed,
+keep XLSX. For mandatory Word use `--kind supplementary_tables --tables-json` with the
+actual sheets. Inspect other required formats under an actual-file manual rule. Do not
+treat a renamed file or a matching extension as content verification.
+
 Seal binds real clauses/configuration, not scientific approval. Missing coverage, old sources
 and untraceable quotes cannot be forced. Reconcile and reseal changed rules without rewriting
 the scientific master.

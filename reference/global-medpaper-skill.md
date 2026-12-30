@@ -54,6 +54,8 @@ Resolve anonymity from the selected journal's current instructions at every tran
 Route confirmed facts before choosing declaration headings. Check each required location
 and independent abbreviation scope in actual uploads, including table notes and images.
 Use reference/declaration-locations.md and reference/abbreviations.md when applicable.
+Keep supplementary tables in one XLSX, one table per sheet, whenever permitted.
+Use journal-specific supplement labels or manuscript lists only with current evidence.
 Full data, authentic citations, source-bound numbers, actual medical readback and rendered
 visual QA remain required. New medical figures default to R. Revise sources and their real
 dependants through a persisted `rework.py` batch, preserving the current review checkpoint.

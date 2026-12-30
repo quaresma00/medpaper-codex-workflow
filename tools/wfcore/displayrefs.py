@@ -1,7 +1,26 @@
 """Publication labels are not measurements. Alias roles are narrowly scoped and sourced."""
 import re
 
-LABEL=re.compile(r"\b(?:Online Resource|Supplementary (?:File|Material|Methods)|Appendix|Panel|Figure|Fig\.|Table)\s+[A-Z]?\d+[A-Za-z]?\b",re.I)
+SUPPLEMENT_HEADINGS = frozenset(
+    prefix + heading
+    for prefix in ("", "list of ")
+    for heading in ("supplemental digital content", "supplementary material", "supplementary materials",
+                    "supplemental material", "supplemental materials", "supplementary files",
+                    "supplemental files", "supplementary information", "supporting information")
+)
+# Document labels may contain nonbreaking spaces, but never cross a paragraph
+# boundary or swallow the beginning of a percentage, decimal, ratio or quantity.
+_SPACE = r"[^\S\r\n]+"
+_SUPPLEMENT = rf"(?:Supplemental{_SPACE}(?:Digital{_SPACE}Content|File)|Supporting{_SPACE}Information)"
+_MEASUREMENT = (
+    r"(?![.,]\d|[^\S\r\n]*(?:[%‰/]|[–—−-]\s*\d|\b(?:patients?|participants?|people|subjects?|"
+    r"individuals?|cases?|events?|records?|samples?|visits?|days?|years?|months?|hours?|"
+    r"mg|g|kg|mL|mmol|mmHg|points?|per)\b))"
+)
+LABEL = re.compile(
+    rf"\b(?:{_SUPPLEMENT}{_SPACE}S?[1-9][0-9]*\b{_MEASUREMENT}|"
+    r"(?:Online Resource|Supplementary (?:File|Material|Methods)|Appendix|Panel|Figure|Fig\.|Table)"
+    r"\s+[A-Z]?\d+[A-Za-z]?\b)", re.I)
 ROLES={"supplementary_methods":"Supplementary Methods","supplementary_tables":"Supplementary tables","supplementary_figures":"Supplementary figures"}
 
 def aliases(target):
@@ -12,9 +31,13 @@ def aliases(target):
     return rows
 
 def normalize(text,target):
-    for key,role in sorted(aliases(target).items(),key=lambda x:-len(x[0])):
-        text=re.sub(r"(?<!\w)"+re.escape(key)+r"(?!\w)",ROLES[role],text,flags=re.I)
-    return text
+    def name(label):
+        return " ".join(label.casefold().split())
+    mapping = {}
+    for key, role in aliases(target).items():
+        if mapping.setdefault(name(key), ROLES[role]) != ROLES[role]:
+            raise ValueError("Conflicting supplement roles for the same publication label")
+    return LABEL.sub(lambda m: mapping.get(name(m[0]), m[0]), text) if mapping else text
 
 _TABLE_SERIES = re.compile(
     r"\b(?:(supplementary|supplemental|suppl\.?)\s+)?tables\s*(S?\d{1,4})"
@@ -34,8 +57,13 @@ _PANEL_TAIL = re.compile(
 
 def callouts(text):
     """Read bracketed and in-prose Figure 1A–C, 1A–1C or Fig. S1A, B and C callouts."""
+    from .manuscript_scope import blank_spans, chapters
     text = re.sub(r"```.*?```", " ", text, flags=re.S)
     text = re.split(r"(?mi)^#\s+(?:References|Figure legends)\s*$", text)[0]
+    # A directory of files must not satisfy a missing in-prose figure/table callout.
+    if re.search(r"(?mi)^ {0,3}#\s+\**(?:list of |supplement|supporting )",text):
+        text = blank_spans(text, ((start,end) for title,start,_,end in chapters(text)
+                                  if title.strip("* :") in SUPPLEMENT_HEADINGS))
     for match in _CALL.finditer(text):
         kind = "Figure" if match[2].casefold().startswith("fig") else "Table"
         number = match[3].upper()

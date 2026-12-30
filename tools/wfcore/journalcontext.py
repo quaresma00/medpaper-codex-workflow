@@ -150,6 +150,8 @@ def begin(project: Path, target: dict, *, revision_item=None) -> dict:
         if State(project).exists() and version_tuple(str(State(project).load().data.get("pipeline_version", "0"))) >= (1,36,0):
             if version_tuple(str(state.data.get("pipeline_version", "0"))) >= (1,40,0):
                 payload.update(declaration_schema=2, abbreviation_schema=1)
+                if version_tuple(str(state.data.get("pipeline_version","0"))) >= (1,41,0):
+                    payload["supplement_schema"] = 1
             else:
                 payload["declaration_schema"] = 1
         for path in (project/TARGET,project/CONTEXT): writes[path]=None

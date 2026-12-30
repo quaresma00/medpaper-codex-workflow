@@ -301,6 +301,9 @@ def _word_content(path, project):
         if not text:
             continue
         markers = [n.get(W+"name","") for n in p.iter(W+"bookmarkStart")]
+        if "medpaper_supplement_list" in markers:
+            section = "supplementary material"
+            continue
         if any(m.startswith(("medpaper_caption_", "medpaper_table_")) for m in markers):
             continue
         style = p.find(W+"pPr/"+W+"pStyle")

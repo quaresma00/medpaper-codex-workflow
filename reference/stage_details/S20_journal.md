@@ -62,6 +62,9 @@ from a `journal-switch`, which still preserves the same accepted science.
    requirement here and in submission_requirements.json. Do not attach a generic catalogue,
    generate every possible checklist, or turn a recommendation into a mandatory upload.
    Do not add an OSF registration requirement to an ordinary mining/retrospective study.
+   Check supplement terminology, file inventory, and whether Excel is accepted for
+   supplementary tables. Use the supplement rules in `reference/journal-adaptation.md`.
+   Separate portal category names from instructions to add a list to the manuscript.
    Follow `reference/abbreviations.md` to capture separate rules for the title, abstract,
    main text, tables, figures, supplements and glossary in `target_journal.json`.
    Preserve the source text, applicability and strength of a restriction. A glossary and

@@ -323,6 +323,8 @@ def _word(path, rel, target, tables, legends, warnings):
             continue
         value=text(p)
         marks = [b.get(W+"name","") for b in p.iter(W+"bookmarkStart")]
+        if "medpaper_supplement_list" in marks:
+            break  # The file directory is neither a figure legend nor a source of definitions.
         if any(b.startswith("medpaper_caption_") for b in marks):
             legends.append((rel,value))
             after=False

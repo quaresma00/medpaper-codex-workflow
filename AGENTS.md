@@ -136,7 +136,9 @@ references each own their topic; this policy contains no historical supersession
   upload only if explicitly required or blinded. Default to separate images, tables after
   References each on a new page, and final legends. Inline images/tables/captions are independent
   explicit-required-guide exceptions. Number supplements with descriptive Supplemental_File names.
-- Supplementary Methods is prose; tables go in separate three-line supplementary tables. No
+- Keep Supplementary Methods as prose. Deliver supplementary tables as one XLSX with one
+  three-line sheet per table unless the current guide or portal explicitly rules out XLSX.
+  Use Supplementary Material by default. Journal-specific file lists need current evidence. No
   Markdown rules remain in Word. Actual journal typography governs size/spacing with medical
   defaults Times New Roman and black. Word contains no literal U+2193, manual wrapping breaks,
   hyperlinks, outlineLvl, keepNext, keepLines, pageBreakBefore or paragraph borders; use flat

@@ -75,7 +75,8 @@ storage values rather than silently turning 12% into 0.12 or changing decimal pr
 Pass `--tables-json <path>` to `build_docx.py build` with the actual journal Markdown entry
 and appropriate `--kind manuscript|tables`. All sheet sources/specs and conversion code are
 recorded as real build dependencies. Declare the same `source_files` in upload manifest.
-Supplementary tables use a separate table document, not supplementary-Methods prose.
+Submit supplementary tables as one Excel workbook with one sheet per table. Only a
+current requirement excluding Excel warrants a conversion. Keep Methods as prose.
 
 Explicit cell-level top/bottom borders produce 1.5/0.75/1.5 pt rules, no verticals or internal
 grid. Each table starts its own next-page section. `auto` uses column count/estimated width;

@@ -2420,7 +2420,10 @@ def main() -> int:
         isolation = run_suite("test_isolation_118.py")
         record("isolated data references exact replay engine drift and review-decision regressions",isolation.returncode==0,
                (isolation.stdout+isolation.stderr)[-1800:].strip())
-        for script,label in (("test_abbrtext_140.py","reader scopes and actual term definitions"),
+        for script,label in (("test_supprefs_141.py","supplement references and clinical values"),
+                             ("test_suppworkbook_141.py","source-bound supplementary workbook"),
+                             ("test_supplements_141.py","journal supplement wording and actual upload inventory"),
+                             ("test_abbrtext_140.py","reader scopes and actual term definitions"),
                              ("test_abbreviations_140.py","current guide and final manuscript abbreviations"),
                              ("test_layout_140.py","journal declaration hierarchy after routing"),
                              ("test_declarations_140.py","applicable facts and actual declaration locations"),

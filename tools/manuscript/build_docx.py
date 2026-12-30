@@ -210,7 +210,7 @@ def _source_problems(kind: str, inputs: list[Path]) -> list[str]:
         count = len(re.findall(r"(?mi)^#\s+Figure legends\s*$", text))
         if count != 1:
             problems.append(f"source must contain exactly one '# Figure legends' heading, found {count}")
-    if kind == "supplementary":
+    if kind in {"supplementary","supplementary_methods"}:
         lines = text.splitlines()
         if (any(PIPE_TABLE_DIVIDER_RE.match(line) for line in lines) or
                 re.search(r"<table\b", text, re.I | re.S) or
@@ -443,8 +443,9 @@ def _canon_figure_id(value: str) -> str:
 
 
 def _legend_problems(root, expected: list[str], cap: int, heading="Figure legends") -> list[str]:
+    from wfcore.supplements import before_list
     paragraphs: list[tuple[str, str]] = []
-    for paragraph in root.findall(".//w:p", NS):
+    for paragraph in before_list(root):
         paragraph_text = "".join(t.text or "" for t in paragraph.findall(".//w:t", NS)).strip()
         pstyle = paragraph.find("w:pPr/w:pStyle", NS)
         style_id = "" if pstyle is None else pstyle.get(f"{{{W}}}val", "")
@@ -696,7 +697,7 @@ def audit_docx(path: Path, style: dict, kind: str = "",
     elif kind == "supplementary_figures":
         from wfcore.figureuploads import check_pairs
         problems.extend(check_pairs(path, Path(style["journal_project"]), legend_cap))
-    if kind == "supplementary" and root.findall(".//w:tbl", NS):
+    if kind in {"supplementary","supplementary_methods"} and root.findall(".//w:tbl", NS):
         problems.append(
             f"{path.name}: supplementary Methods contains a table; package it as a separate "
             "three-line supplementary table"
@@ -775,6 +776,9 @@ def build(args) -> int:
     statements = submissionlayout.statements_source(project_root(), args.kind, layout)
     if statements and statements.is_file():
         profile_inputs.append(statements)
+    if layout_enabled and args.kind=="manuscript" and layout["supplements"]["in_manuscript"]:
+        from wfcore.packagefreeze import MANIFEST_REL
+        profile_inputs.extend([project_root()/MANIFEST_REL,project_root()/submissionlayout.PLAN])
     if layout_enabled and args.kind=="manuscript" and layout["figures"]=="inline":
         for entry in submissionlayout.main_plan(project_root()).get("main_figures",[]):
             profile_inputs.append(project_root()/entry["file"])
@@ -834,6 +838,9 @@ def build(args) -> int:
                     if tables: submissionlayout.place_tables(document,project_root(),tables,style,layout)
                     submissionlayout.place_figures(document,project_root(),layout,style)
                     submissionlayout.place_legends(document,project_root(),layout)
+                    if layout["supplements"]["in_manuscript"]:
+                        from wfcore.supplements import append_directory
+                        append_directory(document,project_root())
                 document.save(candidate)
             elif args.kind == "supplementary_figures":
                 document=Document(candidate)
@@ -875,7 +882,7 @@ def build(args) -> int:
                 ROOT/"tools/wfcore/journalspec.py",ROOT/"tools/wfcore/determinism.py",
                 ROOT/"tools/wfcore/qualitylimits.py",
                 ROOT/"tools/wfcore/cslpatch.py",
-                ROOT/"tools/wfcore/wordtables.py",
+                ROOT/"tools/wfcore/wordtables.py", ROOT/"tools/wfcore/supplements.py",
                 ROOT/"tools/wfcore/submissionlayout.py",
                 ROOT/"tools/wfcore/figureuploads.py" if scope != "all" else None,
                 project.parent/"pipeline/pipeline.toml", plan if plan.is_file() else None]
@@ -965,7 +972,7 @@ def audit_manifest(args) -> int:
         elif role in TEXT_ROLES and not any(p.suffix.lower()==".docx" for p in roles.get(role,[])):
             problems.append(f"manifest lacks a DOCX item for role '{role}'")
     if (project_root() / "08_submission/integration/supplementary_methods.md").exists():
-        word=any(p.suffix.lower()==".docx" for p in roles.get("supplementary",[]))
+        word=any(p.is_file() and p.suffix.lower()==".docx" for role in ("supplementary","supplementary_methods") for p in roles.get(role,[]))
         pdf=("supplementary_methods" in required
              and requirements.get("upload_formats",{}).get("supplementary_methods")==["pdf"]
              and any(p.is_file() and p.suffix.lower()==".pdf" for p in roles.get("supplementary_methods",[])))
@@ -984,7 +991,7 @@ def main() -> int:
     p = sub.add_parser("build")
     p.add_argument("--kind", required=True,
                    choices=["manuscript", "title_page", "cover_letter", "supplementary",
-                            "statements", "checklist_form", "coi_forms", "figure_legends", "supplementary_figures", "tables"])
+                            "statements", "checklist_form", "coi_forms", "figure_legends", "supplementary_figures", "supplementary_methods", "supplementary_tables", "tables"])
     p.add_argument("--input", type=Path, action="append", required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--style-config", type=Path, required=True)

@@ -61,6 +61,10 @@ Check double-blind supplements and document metadata, not only the main manuscri
    separate image uploads. Resolve any explicit inline table/image rule with exact current
    evidence through `submission_layout`, never the executor's preference.
 6. Add figures and tables in the exact editable/separate forms required by the journal.
+   Reconcile `journal.py supplements` against the actual manifest. When required, the Word
+   builder appends this file list from the frozen upload plan. Do not type it into a legend.
+   For `supplementary_tables`, use `journal.py supplement-tables --output <project-relative XLSX> --apply`.
+   Inspect each real sheet and its print preview. Follow `reference/journal-adaptation.md`.
    Never omit the supplementary file. Supplementary Methods must contain prose only and no
    Markdown horizontal rules. Put every supplementary table in the separate three-line
    workbook under `04_tables/supplementary/` and deliver it in the selected journal's required

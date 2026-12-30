@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.40.0"
+  version: "1.41.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -39,6 +39,8 @@ Resolve anonymity from the selected journal's current instructions at every tran
 Route confirmed facts before choosing declaration headings. Check each required location
 and independent abbreviation scope in actual uploads, including table notes and images.
 Use reference/declaration-locations.md and reference/abbreviations.md when applicable.
+Keep supplementary tables in one XLSX, one table per sheet, whenever permitted.
+Use journal-specific supplement labels or manuscript lists only with current evidence.
 For S20-S25/transfer use reference/journal-adaptation.md and the exact current context.
 Read all declaration policies, run journal.py declarations, and reconcile each applicable
 clause with author facts and its actual final location. Keep portal and author tasks separate.

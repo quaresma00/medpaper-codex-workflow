@@ -12,7 +12,7 @@ RECEIPT = ".wf/submission_measurements.json"
 CHECKLIST = "08_submission/evidence/SUBMISSION_CHECKLIST.md"
 BEGIN, END = "<!-- medpaper measured begin -->", "<!-- medpaper measured end -->"
 RULE_FILES = [Path(__file__), *(Path(__file__).parent / (name + ".py") for name in
-    ("wordtables", "submission", "journalrules", "journalspec", "determinism", "buildproof", "cslpatch", "qualitylimits",
+    ("wordtables", "suppworkbook", "supplements", "displayrefs", "submission", "journalrules", "journalspec", "determinism", "buildproof", "cslpatch", "qualitylimits",
      "journalcontext", "guides", "guidelinerules", "declarations", "referenceformat", "benchmarkmetrics",
      "manuscript_scope", "submissionlayout", "journalportal", "figureuploads",
      "authorrevision", "checks/refs", "checks/polish", "abbrtext", "abbreviations", "medicalstyle")),
@@ -31,7 +31,9 @@ def measure(project: Path) -> dict:
     style = load_style(style_path)
     rows = []
     from .submissionlayout import manifest_problems
-    layout_defects=manifest_problems(project,manifest)
+    sources = {rel: _sha256(path) for rel, path in files.items()}
+    supplement_findings=[]
+    layout_defects=manifest_problems(project,manifest,sources=sources,supplement_findings=supplement_findings)
     rows.append({"file":"08_submission/bundle/manifest.json","status":"FAIL" if layout_defects else "PASS",
                  "checks":"current title-page/figure/supplement upload organization","defects":layout_defects})
     for entry in manifest.get("items", []):
@@ -58,14 +60,20 @@ def measure(project: Path) -> dict:
                     numbering = section._sectPr.find(qn("w:pgNumType"))
                     if numbering is not None and numbering.get(qn("w:start")) is not None:
                         defects.append(f"section {index + 1}: numbering restarts")
-        rows.append({"file": rel, "sha256": _sha256(path), "status": "FAIL" if defects else "PASS",
+        if entry.get("role")=="supplementary_tables" and path.suffix.lower()==".xlsx":
+            from .submissionlayout import enabled
+            if enabled(project):
+                rows.append({"file":rel,"sha256":sources[rel],"status":"FAIL" if supplement_findings else "PASS",
+                             "checks":"Supplementary workbook, actual sheets and source comparison (see upload organization)",
+                             "coverage":"worksheet_content","defects":supplement_findings})
+                continue
+        rows.append({"file": rel, "sha256": sources[rel], "status": "FAIL" if defects else "PASS",
                      "checks": "DOCX structure/typography/native tables/page fields" if path.suffix.lower() == ".docx" else "manifest existence and identity only",
                      "coverage": "automatic_document_checks" if path.suffix.lower() == ".docx" else "file_identity_only",
                      "defects": defects})
     portal_defects = verify_portal(project)
     rows.append({"file": "08_submission/portal_fields.json", "status": "FAIL" if portal_defects else "PASS",
                  "checks": "actual final-DOCX fields, typed journal limits and administrative binding", "defects": portal_defects})
-    sources = {rel: _sha256(path) for rel, path in files.items()}
     from .submissionlayout import PLAN, main_plan
     from .figureuploads import ARTICLE
     from .packagefreeze import _safe_path
@@ -102,7 +110,7 @@ def measure(project: Path) -> dict:
         from .guidelinerules import measure as measure_rules
         old=project/RECEIPT
         reviews=json.loads(old.read_text(encoding="utf-8")).get("guide_rule_reviews",{}) if old.is_file() else {}
-        rows+=measure_rules(project,reviews,abbreviation_report=report)
+        rows+=measure_rules(project,reviews,abbreviation_report=report,supplement_findings=supplement_findings)
         from .declarations import active, preflight, MAIN, STATEMENTS
         req = jc.load(project, jc.REQUIREMENTS)
         if active(project, req):

@@ -162,7 +162,7 @@ def _asset_output_current(receipt, path):
             and receipt.get("content_sha256") == content_digest(path))
 
 
-def measure(project, reviews, *, abbreviation_report=None):
+def measure(project, reviews, *, abbreviation_report=None, supplement_findings=None):
     jc.guard(project);context=jc.current(project);result=[];cache={}
     from .checks import Ctx, get, load_all
     from .state import State
@@ -207,6 +207,13 @@ def measure(project, reviews, *, abbreviation_report=None):
                 items,files=_uploads(project,row)
                 for item in items:
                     rel=item["file"];path=files[rel]
+                    if (kind=="profile" and row["check"]["field"]=="submission_layout"
+                            and item["role"]=="supplementary_tables"):
+                        if supplement_findings is None:
+                            from .supplements import problems
+                            supplement_findings=problems(project,load(project,"08_submission/bundle/manifest.json"))
+                        defects+=supplement_findings
+                        continue
                     if path.suffix.lower()!=".docx": raise ValueError("this automatic check requires actual Word uploads")
                     role=item["role"]
                     if kind=="style":

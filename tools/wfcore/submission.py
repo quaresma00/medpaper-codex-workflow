@@ -72,6 +72,10 @@ def docx_sections(path: Path, aliases: dict | None = None) -> tuple[str, dict[st
         if paragraph in table_paragraphs or any(marker.startswith("medpaper_table_") for marker in markers):
             collected.setdefault("Tables",[]).append(text)
             continue
+        if "medpaper_supplement_list" in markers:
+            section="Supplementary Material"
+            collected.setdefault(section,[])
+            continue
         if "medpaper_section_tables" in markers:
             section="Tables";collected.setdefault(section,[])
         pstyle = paragraph.find(W+"pPr/"+W+"pStyle")

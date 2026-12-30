@@ -55,6 +55,10 @@ def main():
     declarations = subs.add_parser("declarations",help="locate candidate clauses across current official captures without deciding applicability")
     declarations.add_argument("--field")
     declarations.add_argument("--full", action="store_true")
+    subs.add_parser("supplements",help="preview the current journal supplement listing from the actual upload inventory")
+    workbook=subs.add_parser("supplement-tables",help="prepare one ordered supplement workbook from the selected reader tables")
+    workbook.add_argument("--output",required=True,type=Path,help="08_submission/bundle/<actual_name>.xlsx")
+    workbook.add_argument("--apply",action="store_true",help="write the validated workbook at S23 or in an authorized revision")
     arrange=subs.add_parser("arrange",help="preview journal end-matter headings after routing the individual statements")
     arrange.add_argument("--apply",action="store_true",help="update only the current S22 journal manuscript")
     subs.add_parser("status",help="bounded context/source status; never a scientific quality verdict")
@@ -82,6 +86,12 @@ def main():
         elif args.command=="attach-format": result=journalportal.attach_format(project,args.upload,project/args.file)
         elif args.command=="delivery-files": result=journalportal.delivery_files(project,args.upload)
         elif args.command=="seal": result=jc.seal(project)["seal"]
+        elif args.command=="supplements":
+            from wfcore.supplements import directory
+            result=directory(project)
+        elif args.command=="supplement-tables":
+            from wfcore.suppworkbook import build
+            result=build(project,args.output,apply=args.apply)
         elif args.command=="arrange":
             from wfcore.submissionlayout import arrange
             result=arrange(project,apply=args.apply)

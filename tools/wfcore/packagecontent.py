@@ -24,6 +24,7 @@ DEFAULT_SOURCES = {
     "title_page": "08_submission/integration/title_page.md",
     "cover_letter": "08_submission/cover_letter.md",
     "supplementary": "08_submission/integration/supplementary_methods.md",
+    "supplementary_methods": "08_submission/integration/supplementary_methods.md",
     "statements": "08_submission/integration/statements.md",
     "declarations": "08_submission/integration/statements.md",
     "figure_legends": "05_figures/legends.md",
