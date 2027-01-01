@@ -14,12 +14,14 @@ GROUPS = ("main_figures", "main_tables", "supp_figures", "supp_tables")
 ROLES = {"selection", "population", "primary_results", "comparisons_or_robustness"}
 
 
-def story_problems(plan: dict, benchmark: dict) -> list[str]:
+def story_problems(plan: dict, benchmark: dict, *, project=None) -> list[str]:
     """Map scientific display tasks to real items; quantity alone is not quality."""
     items = {r["id"]: (group, r) for group in GROUPS for r in plan.get(group, [])}
     rows = benchmark.get("adaptation", {}).get("displays", {}).get("role_mapping", [])
     if not isinstance(rows, list) or any(not isinstance(r, dict) for r in rows):
         return ["Benchmark display role_mapping must be a list of actual study decisions"]
+    from .benchmarkmetrics import current_rules
+    modern = project is not None and current_rules(project)
     roles = [r.get("role") for r in rows]
     if set(roles) != ROLES or len(roles) != len(ROLES):
         return ["Map selection, population, primary_results and comparisons_or_robustness once each in the existing benchmark"]
@@ -35,6 +37,16 @@ def story_problems(plan: dict, benchmark: dict) -> list[str]:
         if not isinstance(refs,list) or not refs or any(not isinstance(r,dict) or r.get("citekey") not in comparators or not str(r.get("locator", "")).strip()
                            or len(str(r.get("adopt_or_depart", "")).strip()) < 30 for r in refs):
             problems.append(f"{role}: connect comparator page/figure/table and the actual adopt/depart decision")
+        if role == "primary_results" and (modern or project is None):
+            if not row["applicable"]:
+                problems.append("primary_results: never waive a primary question as inapplicable")
+            else:
+                background = {i for r in rows if r["role"] in {"selection", "population"} for i in r.get("display_ids", [])}
+                if not any(k in items and items[k][0].startswith("main_") and
+                           (items[k][1].get("display_purpose") == "result" or
+                            (k not in background and not items[k][1].get("display_purpose")))
+                           for k in selected):
+                    problems.append("primary_results: baseline or flow alone does not show the main clinical result")
         if not row["applicable"]:
             if selected: problems.append(f"{role}: inapplicable role cannot claim mapped displays")
             if role == "selection" and (row.get("process") != "none" or row.get("steps") != []):
@@ -52,12 +64,15 @@ def story_problems(plan: dict, benchmark: dict) -> list[str]:
                 problems.append("Applicable participant/report/study selection needs a main Figure 1 flow diagram; a supplement count table is not its replacement")
             if len(str(row.get("counting_unit_and_branches", "")).strip()) < 40:
                 problems.append("selection: explain counting units, sequential exclusions and nested/overlapping analysis branches")
-        if role == "primary_results" and not any(items[k][1].get("archetype") != "flow_diagram" for k in selected if items[k][0].startswith("main_")):
+        if role == "primary_results" and not any((modern and items[k][1].get("display_purpose") == "result") or items[k][1].get("archetype") != "flow_diagram" for k in selected if items[k][0].startswith("main_")):
             problems.append("primary_results: a selection diagram cannot substitute for a clinical result display")
         if role == "population":
             summaries = row.get("summaries", {})
             if any(len(str(summaries.get(field, "")).strip()) < 30 for field in ("categorical", "continuous")):
                 problems.append("population: specify category denominators/percentages and continuous summaries or real unavailable/inapplicable reasons; recording availability alone is not a clinical summary")
+    if modern:
+        from .draftquality import display_plan
+        problems.extend(display_plan(plan, benchmark, load(project, "01_protocol/study_facts.json")["reporting_questions"]))
     return problems
 
 

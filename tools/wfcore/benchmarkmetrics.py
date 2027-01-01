@@ -49,6 +49,15 @@ def _numbers(text, labels):
     return result
 
 
+def current_rules(project):
+    from .state import State, version_tuple
+    state = State(project)
+    if not state.exists():
+        return False
+    data = state.load().data
+    return version_tuple(str(data.get("engine_pin") or data.get("pipeline_version") or "0")) >= (1, 42, 0)
+
+
 def registered_metrics(project, key, *, reassess=False):
     from .maturity import enabled
     legacy = not reassess and not enabled(project)
@@ -64,7 +73,12 @@ def registered_metrics(project, key, *, reassess=False):
         raise ValueError("Comparator full text is missing, changed or unregistered")
     if path.suffix.casefold() != ".xml":
         raise ValueError("Automatic section counts require JATS. Record observed PDF/HTML sections with locators or mark missing evidence unknown")
-    return {"citekey": key, "source": rel, **jats_metrics(path, legacy=legacy)}
+    current = reassess or current_rules(project)
+    binding = "07_manuscript/claim_bindings.json"
+    records = (load(project, binding).get("comparator_measurements", {})
+               if current and (project/binding).is_file() else {})
+    return {"citekey": key, "source": rel,
+            **jats_metrics(path, legacy=legacy, current=current, measurement=records.get(key))}
 
 
 def _article(path):
@@ -82,24 +96,152 @@ def _article(path):
     return root
 
 
-def jats_metrics(path, root=None, *, legacy=False):
+def _heading(node):
+    title = node.find("title")
+    text = "".join(title.itertext()) if title is not None else ""
+    return re.sub(r"^[\d.\s]+", "", text.strip().casefold()).rstrip(" :."), node.get("sec-type", "").strip().casefold()
+
+
+_REFERENCES = {"ref", "refs", "ref-list", "reference", "references", "bibliography", "literature cited"}
+_EXTRAS = {"supplement", "supplementary", "supplementary material", "supplementary-material",
+           "supplementary materials", "supporting information", "appendix", "example", "examples"}
+_STATEMENTS = {"abstract", "funding", "conflict-of-interest", "conflict of interest", "declarations",
+               "ethics", "acknowledgments", "acknowledgements", "footnote", "disclosure"}
+
+
+def _excluded(node):
+    return any(x in _EXTRAS or re.match(r"^(?:appendix|example|supplement(?:ary)?|supporting information)\b", x)
+               for x in _heading(node))
+
+
+def _bibliography(root):
+    """Only descend through article-owned reference containers, never arbitrary descendants."""
+    def walk(owner, eligible):
+        for child in owner:
+            if child.tag == "sec":
+                names = set(_heading(child))
+                if not _excluded(child) and not names & _STATEMENTS:
+                    yield from walk(child, eligible or bool(names & _REFERENCES))
+            elif child.tag == "ref-list" and (eligible or owner.tag == "body" or set(_heading(child)) & _REFERENCES):
+                if _excluded(child):
+                    continue
+                yield from child.findall("ref")
+                yield from walk(child, True)
+    seen, conflicts, entries = {}, set(), []
+    for owner in root:
+        if owner.tag not in {"body", "back"}:
+            continue
+        for ref in walk(owner, owner.tag == "back"):
+            key = ref.get("id")
+            if key:
+                content = (" ".join("".join(ref.itertext()).split()),
+                           tuple(sorted((a, b) for node in ref.iter() for a,b in node.attrib.items()
+                                        if a != "id")))
+                if key in seen:
+                    if seen[key] != content:
+                        conflicts.add(key)
+                    continue
+                seen[key] = content
+            entries.append(ref)
+    return entries, conflicts
+
+
+def _xml_evidence(root, item, *, owner=None):
+    """A quotation elsewhere in this article cannot attest to this location."""
+    locator = item.get("locator")
+    quote = " ".join(str(item.get("quote") or "").split())
+    if not isinstance(locator, str) or not re.fullmatch(r"(?:\./)?(?:body|back)(?:/[\w-]+(?:\[[1-9]\d*\])?)*", locator):
+        raise ValueError("Use a direct XML locator within body or back")
+    parts = locator.removeprefix("./").split("/")
+    if any(part.split("[")[0] in {"sub-article","article","supplementary-material","response",
+                                  "app","app-group","example","boxed-text"} for part in parts):
+        raise ValueError("The measurement must refer to the current article")
+    for i in range(2, len(parts)+1):
+        if any(_excluded(node) for node in root.findall("/".join(parts[:i]))):
+            raise ValueError("Separate supplemental examples from the main article measurement")
+    matches = root.findall(locator)
+    if (len(matches) != 1 or (owner is not None and owner is not matches[0]) or not quote
+            or quote not in " ".join("".join(matches[0].itertext()).split())
+            or not str(item.get("reason") or "").strip()):
+        raise ValueError("Verify a unique XML locator, matching quotation and scope reason")
+
+
+def _check_totals(obs, key):
+    counts = [obs["citations"].get(s) for s in BODY]
+    total, bibliography = obs.get("main_reference_total"), obs.get("main_total")
+    if ((total is not None and (any(v is not None and v > total for v in counts)
+                                or (None not in counts and sum(counts) < total)))
+            or (bibliography is not None and any(v is not None and v > bibliography for v in [*counts, total]))):
+        raise ValueError(f"{key}: distinct body reference count conflicts with the sections or bibliography")
+
+
+def _xml_fields(root, result, measurement, headings):
+    """Permit a located reading of an unresolved field. Never overwrite an observed value."""
+    fields = measurement.get("fields", {})
+    if not isinstance(fields, dict) or any(k in measurement for k in ("words", "citations", "main_total", "main_reference_total")):
+        raise ValueError("Keep prior measurements separate. Resolve individual unknown XML fields in fields")
+    for field, evidence in fields.items():
+        name, _, section = field.partition(".")
+        if field in {"main_total", "main_reference_total"}:
+            owner, key = result, field
+        elif name in {"words", "citations"} and section in BODY:
+            if section == "introduction" and result.get("introduction_candidates"):
+                if not result.get("confirmed_introduction"):
+                    raise ValueError("Use intro_review before measuring unheaded paragraphs")
+            owner, key = result[name], section
+        else:
+            raise ValueError(f"{field}: unrecognized measurement scope")
+        if owner[key] is not None or not isinstance(evidence, dict):
+            raise ValueError(f"{field}: only unknown XML fields accept a located reading")
+        _xml_evidence(root, evidence)
+        loc = evidence["locator"].removeprefix("./")
+        if field != "main_total" and not loc.startswith("body/"):
+            raise ValueError(f"{field}: locate a body passage in the appropriate scope")
+        if section and loc.startswith("body/sec"):
+            sec = root.find("/".join(loc.split("/")[:2]))
+            names = set(_heading(sec))
+            identified = {headings[k] for k in names if k in headings}
+            if (identified and section not in identified) or names & (_REFERENCES | _STATEMENTS):
+                raise ValueError(f"{field}: source locator contradicts section")
+        if not str(evidence.get("method") or "").strip():
+            raise ValueError(f"{field}: specify how the field was measured")
+        if name == "words" and (evidence["method"] != _METHOD or evidence.get("count_unit") != result["count_unit"]):
+            raise ValueError(f"{field}: use the same counting method and unit")
+        value = evidence.get("value")
+        if type(value) is not int or value < int(name == "words"):
+            raise ValueError(f"{field}: invalid measured value")
+        result.setdefault("reviewed_fields", {})[field] = {
+            "automatic": owner[key], "value": value, "locator": evidence["locator"], "method": evidence["method"]}
+        owner[key] = value
+    result["body_word_total"] = _body_words(result)
+    _check_totals(result, "XML")
+
+
+def jats_metrics(path, root=None, *, legacy=False, current=True, measurement=None):
     """Count narrative body paragraphs only. A reference range needs resolvable labels."""
     if root is None: root = _article(path)
-    bibliography = root.findall("./back/ref-list//ref")
-    ids = {r.get("id") for r in bibliography if r.get("id")}
+    current = current and not legacy
+    if measurement is not None and (not isinstance(measurement, dict) or
+                                    str(measurement.get("sha256", "")).upper() != _sha256(path)):
+        raise ValueError("Stale comparator measurement. Preserve prior readings and verify article version and scope")
+    bibliography, conflicts = _bibliography(root) if current else (root.findall("./back/ref-list//ref"), set())
+    ids = {r.get("id") for r in bibliography if r.get("id")} - conflicts
     labels = {}
     for ref in bibliography:
         label = ref.findtext("label", "").strip(" .[]()")
         if label.isdecimal() and ref.get("id"):
             n = int(label)
             labels[n] = ref.get("id") if n not in labels else None
-    labels = {n: key for n, key in labels.items() if key}
+    invalid_labels = {n for n, key in labels.items() if not key or key in conflicts}
+    labels = {n: key for n, key in labels.items() if n not in invalid_labels}
     prose, cited, uncertain = {}, {}, set()
     names = {"intro":"introduction", "background":"introduction", "materials|methods":"methods",
              "materials and methods":"methods", "patients and methods":"methods",
              "materials-methods":"methods", "findings":"results", **{k:k for k in BODY}}
     skip = {"fig", "table-wrap", "table", "caption", "supplementary-material", "fn", "title",
             "label", "boxed-text", "ref-list", "disp-formula", "graphic", "media"}
+    if current:
+        skip.update({"article", "sub-article", "response", "abstract", "fn-group", "ack", "app", "app-group"})
 
     def paragraph(p, section):
         markers = []
@@ -118,8 +260,11 @@ def jats_metrics(path, root=None, *, legacy=False):
                     expanded = _numbers(shown, labels)
                     if expanded is not None and linked.issubset(expanded):
                         cited[section].update(expanded)
-                    elif re.search(r"[-–—,;]", shown) or expanded is not None:
+                    elif (re.search(r"[-–—,;]", shown) or expanded is not None or
+                          (current and shown.isdecimal() and (int(shown) in invalid_labels or linked & set(labels.values())))):
                         uncertain.add(section)
+                elif current and re.fullmatch(r"[\d\s,;–—-]+", shown):
+                    uncertain.add(section)
                 return f"¤{index}¤"
             return (node.text or "") + "".join(flatten(child) + (child.tail or "") for child in node)
         text = flatten(p)
@@ -134,33 +279,106 @@ def jats_metrics(path, root=None, *, legacy=False):
     def collect(node, section):
         if node.tag in skip:
             return
+        if current and node.tag == "sec" and (_excluded(node) or set(_heading(node)) & (_REFERENCES | _STATEMENTS)):
+            return
         if node.tag == "p":
             prose[section].append(paragraph(node, section))
         else:
             for child in node:
                 collect(child, section)
+    unaligned, unheaded = False, set()
     for sec in root.findall("./body/sec"):
         title = " ".join(sec.find("title").itertext()) if sec.find("title") is not None else ""
         title = re.sub(r"^[\d.\s]+", "", title.strip().casefold())
         section = names.get(title) or names.get(sec.get("sec-type","").casefold())
+        if current and (_excluded(sec) or set(_heading(sec)) & (_REFERENCES | _STATEMENTS)):
+            continue
+        if current:
+            section = names.get(_heading(sec)[0]) or section
         if not section:
+            if current and sec.find(".//p") is not None:
+                if _heading(sec) == ("","") and sec.find("p") is not None and sec.find("sec") is None:
+                    unheaded.add(sec)
+                else:
+                    unaligned = True
             continue
         prose.setdefault(section, [])
         cited.setdefault(section, set())
         collect(sec, section)
+    candidates, confirmed = {}, []
+    if current:
+        body = root.find("body")
+        leading = "methods" in prose and "introduction" not in prose
+        index = sec_index = 0
+        for node in body if body is not None else []:
+            if node.tag == "sec":
+                sec_index += 1
+                if "methods" in {names.get(t) for t in _heading(node)}:
+                    leading = False
+                if node in unheaded:
+                    if leading:
+                        for i,p in enumerate(node.findall("p"), 1):
+                            candidates[f"body/sec[{sec_index}]/p[{i}]"] = p
+                    else:
+                        unaligned = True
+            if node.tag != "p":
+                continue
+            index += 1
+            if node.get("content-type", "").casefold() in _STATEMENTS | _EXTRAS:
+                continue
+            if leading:
+                candidates[f"body/p[{index}]"] = node
+            else:
+                unaligned = True
+        reviews = (measurement or {}).get("intro_review", [])
+        if not isinstance(reviews, list):
+            raise ValueError("intro_review must list the decisions for unheaded paragraphs")
+        reviewed = set()
+        for row in reviews:
+            locator = row.get("locator") if isinstance(row, dict) else None
+            if locator not in candidates or locator in reviewed or row.get("role") not in {"introduction", "exclude"}:
+                raise ValueError("Review each introduction candidate once with role introduction or exclude")
+            _xml_evidence(root, row, owner=candidates[locator])
+            reviewed.add(locator)
+            if row["role"] == "introduction":
+                confirmed.append(locator)
+        if reviewed != candidates.keys():
+            unaligned = True
+        elif confirmed:
+            prose["introduction"], cited["introduction"] = [], set()
+            for locator in confirmed:
+                collect(candidates[locator], "introduction")
     texts = {s: " ".join(lines) for s, lines in prose.items() if lines}
     if not legacy and bibliography:
         # Unlinked numerical citations cannot establish a zero-reference section.
         uncertain.update(s for s,text in texts.items() if re.search(rf"\[{_NUMBERS}\]", text))
         if not any(cited.values()):
             uncertain.update(texts)
+    if current and not bibliography:
+        uncertain.update(texts)
     reliable = {s: cited[s] for s in texts if s not in uncertain}
-    return _body_totals({
+    result = _body_totals({
         "words": {s: word_count(texts[s], legacy=legacy) if s in texts else None for s in BODY},
         "citations": {s: len(reliable[s]) if s in reliable else None for s in BODY},
-        "main_total": len(bibliography) if bibliography else None,
+        "main_total": len(bibliography) if bibliography and not conflicts else None,
         "uncertain_citations": sorted(uncertain)
     }, texts, reliable, legacy=legacy)
+    if current:
+        # A cited-source union is independent of comparable prose length. Unknown
+        # or mixed narrative scopes still invalidate the whole-body union.
+        result["main_reference_total"] = (len(set().union(*reliable.values()))
+                                          if reliable and not uncertain and not unaligned else None)
+        if conflicts:
+            result["conflicting_reference_ids"] = sorted(conflicts)
+        if candidates:
+            result["introduction_candidates"] = [
+                {"locator":loc, "id":node.get("id"), "reviewed":loc in reviewed}
+                for loc,node in candidates.items()]
+        if confirmed and "introduction" in texts:
+            result["confirmed_introduction"] = confirmed
+        if measurement:
+            _xml_fields(root, result, measurement, names)
+    return result
 
 
 def _headings(project, journal):
@@ -207,7 +425,7 @@ def _one_section(source, section, text, legacy):
             section: len(set(citekeys(text if legacy else _narrative(text))))}
 
 
-def markdown_metrics(project, layer, section=None, *, legacy=False):
+def markdown_metrics(project, layer, section=None, *, legacy=False, current=False):
     journal = layer == "journal"
     folder = "08_submission/integration" if journal else "07_manuscript"
     full = f"{folder}/full_manuscript.md"
@@ -265,7 +483,7 @@ def markdown_metrics(project, layer, section=None, *, legacy=False):
     }
     if not legacy:
         tables = set()
-        data["displays"] = _displays(project, layer, tables)
+        data["displays"] = _displays(project, layer, tables, current=current)
         inventory = data["displays"] or {}
         observable = inventory.get("supp_table_keys_observable")
         data["reference_counts"].update(
@@ -406,22 +624,68 @@ def final_metrics(project, *, legacy=False):
     return data
 
 
-def _comparison(metrics, doc, legacy=False):
+_DISPLAYS = ("main_figures", "result_figures", "main_tables", "supp_figures", "supp_tables")
+_DIMENSION = {"words": "prose", "citations": "references", "displays": "displays"}
+
+
+def _result_figures(figures, expected):
+    roles = {entry["id"]: entry.get("display_purpose") for entry in figures}
+    if len(roles) != expected or any(v not in ("result", "design", "context") for v in roles.values()):
+        return None
+    return sum(role == "result" for role in roles.values())
+
+
+def _trigger(stats, values):
+    """Use inclusive quartiles only with five usable observations for that metric."""
+    n, actual = stats["n"], stats["actual"]
+    stats["trigger"] = None
+    if n >= 5:
+        ordered = sorted(values)
+        i, fraction = divmod(n-1, 4)
+        stats["q1"] = ordered[i] + (ordered[i+1] - ordered[i]) * fraction/4
+    if stats["unavailable"] > n:
+        stats["trigger"] = "missing_majority"
+        stats["limitation"] = "Most values are unavailable. Review extraction and selection bias first"
+    elif n < 2:
+        stats["trigger"] = "insufficient"
+    elif "delta_from_median" not in stats:
+        stats["trigger"] = "current_unknown"
+    elif actual < stats["min"]:
+        stats["trigger"] = "low_min"
+    elif n >= 5 and actual < stats["q1"]:
+        stats["trigger"] = "low_q1"
+
+
+def _comparison(metrics, doc, legacy=False, *, current=False):
     """Do not combine the minimum of one paper with the maximum of another."""
     observed = doc.get("comparators", [])
-    for key in (*BODY, "main_total", "main_reference_total", "body_word_total"):
+    fields = (*BODY, "main_total", "main_reference_total", "body_word_total")
+    if current:
+        fields += _DISPLAYS
+    for key in fields:
         if legacy and key in {"main_reference_total","body_word_total"}:
             continue
         kinds = ("words", "citations") if key in BODY else (("words",) if key=="body_word_total" else ("citations",))
+        if key in _DISPLAYS:
+            kinds = ("displays",)
         for kind in kinds:
-            def value(row, current=False):
+            def value(row, manuscript=False):
+                if kind == "displays":
+                    if manuscript:
+                        return (row.get("displays") or {}).get(key)
+                    if key.startswith("supp_") and row.get("supplement_access") == "unavailable":
+                        return None
+                    if key == "result_figures":
+                        inventory = row.get("display_inventory") or []
+                        return _result_figures([d for d in inventory if d["kind"] == "main_figure"], row.get("main_figures"))
+                    return row.get(key)
                 if key == "body_word_total":
                     return _body_words(row)
-                if key not in BODY or (kind=="citations" and current):
+                if key not in BODY or (kind=="citations" and manuscript):
                     return row.get(key)
                 return row.get(kind, {}).get(key)
             actual = value(metrics, True)
-            values, excluded = [], {}
+            values, excluded, by_study = [], {}, {}
             for i, row in enumerate(observed, 1):
                 obs = row["observations"]
                 v = value(obs)
@@ -435,6 +699,7 @@ def _comparison(metrics, doc, legacy=False):
                     excluded[label] = "Different counting unit or method"
                 else:
                     values.append(v)
+                    by_study[label] = v
             stats = {"actual":actual, "n":len(values), "unavailable":len(observed)-len(values)}
             if excluded:
                 stats["excluded"] = excluded
@@ -449,10 +714,13 @@ def _comparison(metrics, doc, legacy=False):
                 stats["delta_from_median"] = actual - stats["median"]
                 if len(values)<5:
                     stats["limitation"] = "Small comparison sample. Descriptive only"
+            if current:
+                stats["by_study"] = by_study
+                _trigger(stats, values)
             yield key, kind, actual, stats
 
 
-def attention(metrics, doc, *, legacy=False, comparison=None):
+def attention(metrics, doc, *, legacy=False, comparison=None, signals=None):
     """One editorial decision per affected section, even when several signals agree."""
     issues = {}
     def note(key, value):
@@ -467,15 +735,20 @@ def attention(metrics, doc, *, legacy=False, comparison=None):
     total = metrics.get(total_key)
     if type(total) is int and not BAND[0]<=total<=BAND[1] and (legacy or metrics.get("layer","science")=="science"):
         note(total_key, f"{total} vs advisory {BAND[0]}–{BAND[1]}")
-    for key, kind, actual, stats in _comparison(metrics, doc, legacy):
+    for key, kind, actual, stats in _comparison(metrics, doc, legacy, current=signals is not None):
         if comparison is not None:
             comparison.setdefault(key, {})[kind] = stats
+        if signals is not None and stats["trigger"]:
+            field = f"{kind}.{key}" if key in BODY else key
+            signals.setdefault(_DIMENSION[kind], []).append(field)
+        if kind == "displays":
+            continue  # A display issue needs a reader task, not a manuscript quotation.
         if "delta_from_median" in stats and not stats["min"]<=actual<=stats["max"]:
             note(key, f"{actual} {kind} vs {stats['n']} examples {stats['min']}–{stats['max']}, median {stats['median']:g}")
     return issues
 
 
-def _observations(project, doc):
+def _observations(project, doc, *, current=True):
     """Measure the frozen comparator bodies only after drafting, never edit S07 evidence."""
     from .benchmark import text_of
     binding = "07_manuscript/claim_bindings.json"
@@ -493,7 +766,7 @@ def _observations(project, doc):
         if not rel.startswith("06_refs/fulltext/") or _sha256(path) != str(row.get("sha256", "")).upper():
             raise ValueError(f"{key}: missing or changed comparator. Recheck the original source")
         if path.suffix.lower()==".xml":
-            obs.update(jats_metrics(path))
+            obs.update(jats_metrics(path, current=current, measurement=manual.get(key) if current else None))
         elif key in manual:
             item = manual[key]
             if not isinstance(item, dict) or str(item.get("sha256", "")).upper() != _sha256(path):
@@ -515,19 +788,23 @@ def _observations(project, doc):
                 if actual is not None and (type(actual) is not int or actual < 0):
                     raise ValueError(f"{key}: invalid comparator {field}")
                 obs[field] = actual
-            citations = [obs["citations"].get(s) for s in BODY]
-            total = obs["main_reference_total"]
-            if total is not None and (any(v is not None and v>total for v in citations) or
-                    (None not in citations and sum(citations)<total) or
-                    (obs["main_total"] is not None and total>obs["main_total"])):
-                raise ValueError(f"{key}: distinct body reference count conflicts with the sections or bibliography")
+            if current:
+                _check_totals(obs, key)
+            else:
+                # Do not invalidate historic manual observations on a maintenance refresh.
+                counts = [obs["citations"].get(s) for s in BODY]
+                total = obs["main_reference_total"]
+                if total is not None and (any(v is not None and v > total for v in counts) or
+                        (None not in counts and sum(counts) < total) or
+                        (obs["main_total"] is not None and total > obs["main_total"])):
+                    raise ValueError(f"{key}: distinct body reference count conflicts with the sections or bibliography")
             obs["count_unit"] = item["count_unit"]
             obs["count_method"] = item["method"]
         measured.append({**row, "observations":obs})
     return {**doc, "comparators":measured}
 
 
-def _displays(project, layer, table_keys=None):
+def _displays(project, layer, table_keys=None, *, current=False):
     """Unique planned displays and formats. Read only declared worksheet cells."""
     from .xlsxlite import Workbook
     plan = "01_protocol/artifact_plan.json" if layer=="science" else "08_submission/integration/artifact_plan.json"
@@ -537,6 +814,18 @@ def _displays(project, layer, table_keys=None):
     groups = ("main_figures", "main_tables", "supp_figures", "supp_tables")
     totals = {group: len({entry["id"] for entry in source[group]}) if group in source else None
               for group in groups}
+    if current:
+        figures = source.get("main_figures", [])
+        totals["result_figures"] = _result_figures(figures, totals["main_figures"])
+        for label in ("design", "context"):
+            totals[label+"_figures"] = (len({r["id"] for r in figures if r.get("display_purpose")==label})
+                                        if totals["result_figures"] is not None else None)
+        observed = {r["id"]:str(r.get("archetype") or "").strip().casefold()
+                    for r in figures if r.get("display_purpose") == "result"}
+        totals["result_formats"] = (sorted(set(observed.values())) if totals["result_figures"] is not None
+                                    and all(observed.values()) else None)
+        totals["result_display_ids"] = sorted({item["id"] for group in groups for item in source.get(group, [])
+                                               if item.get("display_purpose") == "result"})
     files, sheets, panels, books = set(), set(), {}, {}
     known = totals["supp_tables"] is not None
     for group in groups:
@@ -591,7 +880,9 @@ def metrics_report(project, layer="science", final=False, section=None, *, reass
     if not legacy and layer=="science" and not science_ready(project):
         return {"layer":layer, "attention":{}, "words":{}, **dict.fromkeys(SOURCES),
                 "comparison_status":"Deferred until the complete science manuscript is assembled at S17"}
-    data = final_metrics(project, legacy=legacy) if final else markdown_metrics(project, layer, section, legacy=legacy)
+    current = layer=="science" and not section and (reassess or current_rules(project))
+    data = final_metrics(project, legacy=legacy) if final else markdown_metrics(project, layer, section,
+                                                                              legacy=legacy, current=current)
     data["library"] = (len({row["citekey"] for row in load(project,"06_refs/library.json")["entries"]})
                        if (project/"06_refs/library.json").is_file() else None)
     data["layer"] = "journal_final" if final else layer
@@ -604,12 +895,26 @@ def metrics_report(project, layer="science", final=False, section=None, *, reass
         return data
     doc = dossier(project,layer) if (project/(JOURNAL if layer=="journal" else SCIENCE)).is_file() else {}
     if layer=="science" and not legacy:
-        doc = _observations(project,doc)
+        doc = _observations(project,doc,current=current)
     if not legacy and not section:
         data["comparison"] = {}
         if final:
             data["displays"] = _displays(project, layer)
-    data["attention"] = attention(data,doc,legacy=legacy,comparison=data.get("comparison"))
+    if current:
+        data["signals"] = {}
+        data["advisories"] = {"library": {"actual": data["library"], "search_signal": 45},
+                              "main_reference_total": {"actual": data["main_reference_total"], "range": list(BAND)}}
+    data["attention"] = attention(data,doc,legacy=legacy,comparison=data.get("comparison"),signals=data.get("signals"))
+    if current:
+        displays = data.get("displays") or {}
+        question_map = doc.get("adaptation", {}).get("displays", {}).get("question_map")
+        results = set(displays.get("result_display_ids", []))
+        displays["distinct_result_questions"] = (
+            sum(bool(results.intersection(item.get("display_ids", []))) for item in question_map.values())
+            if isinstance(question_map, dict) and question_map and "result_display_ids" in displays else None)
+        if len(displays.get("result_formats") or []) <= 1:
+            data["signals"].setdefault("displays", []).append("result_formats")
+        data["joint_review"] = len(data["signals"]) >= 2
     closest = next((row for row in doc.get("comparators", []) if row.get("citekey")==doc.get("closest_citekey")),None)
     if closest:
         obs = closest["observations"]
@@ -621,6 +926,10 @@ def metrics_report(project, layer="science", final=False, section=None, *, reass
         data["closest"]["observed_panels"] = {
             item["id"]: item.get("panel_count") if item.get("view")=="inspected" else None
             for item in obs.get("display_inventory") or [] if item.get("kind","").endswith("figure")}
+        if current:
+            data["closest"]["result_figures"] = data["comparison"]["result_figures"]["displays"]["by_study"].get(closest["citekey"])
+            data["closest"].update({k:obs[k] for k in ("conflicting_reference_ids", "uncertain_citations",
+                                    "introduction_candidates", "confirmed_introduction", "reviewed_fields") if k in obs})
     if section:
         data["attention"] = {k:v for k,v in data["attention"].items() if k==section}
     if final:

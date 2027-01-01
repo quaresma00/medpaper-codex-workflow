@@ -1,5 +1,7 @@
 # S07 - Artifact inventory and reader-ready display plan
 
+For v1.42 use study_match, display_purpose and question_map in reference/scientific-completeness.md. Lock the selection before production.
+
 Before writing or expensive production, search recent literature (initially the latest 24 months)
 and inspect about 5–10 close published full texts, including actual figures, tables and captions.
 Record their real dates, display counts/types/purposes and analysis choices in the existing

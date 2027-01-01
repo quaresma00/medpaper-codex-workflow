@@ -1,5 +1,39 @@
 # 科学稿验收与定点修订
 
+## 1.42 版怎样使用这些检查
+
+S12 通过只说明研究值得继续。S17 组装成工作稿后，先看正文和实际图表，再用 [计量说明](measurement.md) 和 [文献追查](literature-tracing.md) 定位缺口。S19 关闭成功才能把当前文件作为完整初稿交给作者。作者确认、科学稿冻结、选刊授权和投稿各自独立。
+
+### 写作前确定读者需要看到什么
+
+1. S06 在每个主要问题和改变解释的问题下填写 reader_task。unit 是比较单位与分母，groups 是比较对象，time 是时间起点或观察窗，uncertainty 是适用的精度或不可估计原因，misreading 是读者可能产生的误解，relationship 是实际需要展示的关系。没有时间变化等情形直接写明原因。需要个体转移或校准时分别用 paired_transition 或 calibration，执行结果中应当有对应 kind。只有边际汇总时，收窄研究问题，不能把不同时间点的比例写成个体变化。其他关系按研究需要描述。
+2. S07 每篇结构样文在 study_match 内提供 study_id、article_type、design、question、scope。study_id 标识原研究，article_type 为 original_research。用完整原著比较写法，短报等依然可提供论据。比较对象及选择依据跟随既有计划锁定。对样文 display_inventory 的图与本项目 artifact_plan 的各图表填写 display_purpose，选择 design、context 或 result。样文图无法核实可用 unknown。结果图即使画成流程样式也必须展示实际结局，并有相应的读图证据。
+3. 在既有对标记录的 adaptation.displays.question_map 中按问题 ID 存放 display_ids 和可选的 panels。示意写法为 {"q1":{"display_ids":["Figure 2","Table 2"],"panels":{"Figure 2":["A","B"]}}}。与 primary_results 的 display_ids 对应。主结果估计和精度要能在主文指定图表中一起读出。无法估计的结局或仅需文字说明的解释性发现可用空数组及具体 prose_reason，保留执行证据和 Results 原话。不能把核心估计改称不适用。先改已有图的布局、分图或交叉表，仍缺独立问题再增加图。不可为了图数拆图。
+4. S12 与 S18 先给独立读者实际图表、标题与说明，再提供目标任务。原有报告 JSON 增加 question_readings，键与 reader_task.questions_after_reading 相同。逐项给出 display_id、comparison、unit、time、uncertainty 和 decision。能直接读出为 legible，有缺口为 revise 并提供对应 finding_id。缺口未解不能判 GO 或 READY。
+
+### 分节完成时就检查论证
+
+section_writing.py accept 的既有核读 JSON 添加 argument 数组。每项用 quote 摘取本节同一段内的当前原句，tasks 列举承担的任务，interpretation 简述其医学含义或具体局限。一个段落可承担多项任务。既往证据与本研究贡献分别给出原句，前者保留实际引文。任务只用于后台检查，不生成小标题，也不规定字数和段落数。
+
+| 章节 | tasks 与阅读要点 |
+|---|---|
+| 引言 | consequence 临床或科学后果、prior_evidence 前人回答了什么、gap 剩余差距为什么重要、objective 本设计能补哪部分 |
+| 方法 | entry 入组、measurement 测量、comparison 对照、time 时间、missing_bias 缺失与偏倚、analysis 可复现的关键计算 |
+| 结果 | population 对象与分母、comparison 实际对比、precision 适用精度、limitations 结果可估计范围。可指向同一段的观察范围或精度，避免虚构局限或在结果里写讨论 |
+| 讨论 | interpretation 主要解释、prior_evidence 与支持或矛盾证据比较、alternatives 其他解释、bias_direction 偏倚方向、generalizability 外推边界、implications 实践含义。无法判定方向须诚实说明 |
+
+### 独立读者怎样处理偏差和修订
+
+S17 先解决可修复的问题。用 tools/manuscript/maturity.py 看 signals 和对应原句，详细数值由 tools/manuscript/benchmark.py metrics 给出。当引言、引用和图表同时偏少，先查是否漏掉了一类先例或一项关键比较。不要用期刊限字提前压缩母稿。明确缺失时先补证、重算并更新直接依赖。保留的差异必须交给独立读者。
+
+S18 先完成无提示判读，再看 assessment_task。按 [独立审阅轮次](review-rounds-and-word-tables.md) 使用同一份报告，在原有 JSON 中填写以下内容。
+
+- review_id 对应本轮 ID。reviewer 中 role 为 independent_subagent，agent_id 为实际独立读者，delegation_id 为本次真实委派标识。正文 Verdict 第一词与 verdict 同为 READY、REVISE 或 NOT_READY。程序核对记录及文件版本，真实委派必须由执行者完成。
+- assessment 中分别给出 prose、references、displays 三项。每项提供 signals 数组，完整照录该维度当前信号，没有则为空。写出具体 reason，涉及信号时用 comparator_locator 引用最近邻样文 evidence 中的真实 locator。decision 为 sufficient 或 revise，后者用 finding_ids 关联全部具体必修项。信号跨多个维度时，另写顶层 joint_review，指出共同原因、修订位置和仍有的差距。
+- prose 和 references 各提供 passages 对象，以小写章节名定位现稿原句。覆盖触发信号的各节，至少各一处，文献部分保留实际 citekey。displays 提供 question_id 和 readback，说明从实际图表能否直接读出主要对比、分母和不确定性。只有一种图型或仅一张主表时，明确说明其他临床问题是否仍缺展示。
+- 作者质疑篇幅、文献或图表时，在同一 rework 批次保留原话，feedback_origin 用 author，quality_domains 选 prose、references、displays 中适用项。报告在 author_objections 下逐项回应 assessment_task.objections 的键和 sha256，写明 file、locator、outcome，以及 decision 为 resolved 或 revise。仍有缺口时给 finding_id。不得用旧版解释代替本次回应。
+- S19 保留原始报告。在工作流内完成修改并重新检查后，用 prepare-revalidation 准备本轮变化，原独立读者仅复查受影响内容，使用 --revalidation 接收真报告。未变化的部分沿用已核实结论。修订不消除原问题，close 时提交真实修改与对应验证。S19 成功关闭后展示完整初稿，收到“我确认这一版”后方可冻结。
+
 ## 文献数量和证据层次
 
 S07 在既有对标记录的 `adaptation.references` 中保存项目明确采用的 `library_floor`。

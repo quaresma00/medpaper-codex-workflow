@@ -33,6 +33,11 @@ capability is unavailable, preserve the pending review and report the exact miss
 Use the native browser's documented manual handoff for login/human verification. A file
 record of a browser pause cannot itself transfer control of the actual browser.
 
+S12 GO means the science may proceed. Call S17 a working draft. Under v1.42 use
+reference/scientific-completeness.md for real argument passages, result displays and
+independent decisions on all weak dimensions and author objections. Show the complete
+draft only after S19 close. Never self-dismiss sparse evidence as concision.
+
 From v1.38, draft a complete journal-independent paper. Read recent close full
 texts for evidence and display tasks. Withhold publication length, citation and display
 targets from writers. Trace primary and negative findings before the S12 review. At S17

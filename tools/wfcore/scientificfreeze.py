@@ -101,6 +101,9 @@ def build_payload(project: Path, pipeline_version: str) -> dict:
                 "created_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "freeze_id": _freeze_id(review["id"], records), "review_round_id": review["id"],
                 "algorithm": "SHA-256", "files": records}
+    from .benchmarkmetrics import current_rules
+    if current_rules(project):
+        raise ValueError("An independent manuscript round and explicit author confirmation are required")
     # Compatibility only for an already built legacy review package. New stage gates
     # require a review round, so a ZIP cannot release a newly running S19 workflow.
     ok, details, review = verify_review_package(project)

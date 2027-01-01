@@ -1,5 +1,7 @@
 # S06 - Final protocol + go/no-go #2
 
+For v1.42 fill reader_task for each primary and interpretation-changing question as defined in reference/scientific-completeness.md before freezing study_facts.
+
 Before both S06 decisions and the writing freeze, map every intake outcome, important null result and
 interpretation-changing finding using reporting_questions in reference/scientific-completeness.md.
 Run tools/manuscript/maturity.py --plan for diagnosis. Freeze science, leave layout adjustable.

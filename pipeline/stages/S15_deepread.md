@@ -15,6 +15,13 @@ then for real method/result comparisons and competing explanations in Discussion
 Reuse the S07 full texts already read; obtain further sources only for unresolved arguments.
 There is no fixed deep-read quantity; substantive coverage, source identity and notes matter.
 
+For 1.42+ apply [literature tracing](../../reference/literature-tracing.md) to each new
+selected paper's bibliography before drafting. Reuse unchanged comparator readings.
+Check any direct precedent, contrary evidence, original method or repeated relevant report
+against its own source. Add new articles through the managed library and fresh verification.
+Preserve previous searches. Revisit only the affected argument unless its scientific
+meaning changes. S15 reruns coverage on the expanded evidence without requiring draft prose.
+
 ## Procedure
 1. Select papers that those arguments genuinely depend on. Record `sections` as
    `["introduction"]`, `["discussion"]` or both in the existing index, according to actual

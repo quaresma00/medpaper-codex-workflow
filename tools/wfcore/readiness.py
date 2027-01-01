@@ -310,6 +310,15 @@ def verify_reader_review(project: Path) -> list[str]:
     try:
         from .reviewrounds import latest, inputs
         round_record = latest(project, "manuscript")
+        from .draftquality import current_rules, PUBLISHED
+        if current_rules(project):
+            from .state import State
+            if not round_record or round_record.get("schema_version") != 7 or not round_record.get("report"):
+                return ["Attach the actual independent manuscript assessment before continuing"]
+            if (_sha256(project/PUBLISHED) != round_record["reports"][0]["sha256"]
+                    or _sha256(project/round_record["report"]["path"]) != round_record["report"]["sha256"]
+                    or (State(project).load().decision("independent_publishability") or {}).get("value") != round_record["verdict"]):
+                return ["The original review, independent verdict and active round must agree"]
         report_path = (project / round_record["report"]["path"]) if round_record and round_record.get("report") else project / "07_manuscript/independent_publishability_review.md"
         report = report_path.read_text(encoding="utf-8")
         metadata = [json.loads(block) for block in re.findall(r"```json\s*\n(.*?)\n```", report, re.S)]

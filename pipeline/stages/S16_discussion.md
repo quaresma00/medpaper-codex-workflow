@@ -1,5 +1,7 @@
 # S16 - Discussion
 
+Use the v1.42 argument map in reference/scientific-completeness.md. Reconcile conflicting evidence and clinical implications in current paragraphs.
+
 Write a medical interpretation, not a second Results section. Use continuous paragraphs;
 subheadings are optional when the design/current journal examples actually justify them.
 After the clean draft, check why the best relevant prior evidence agrees or differs,

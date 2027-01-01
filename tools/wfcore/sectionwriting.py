@@ -179,6 +179,9 @@ def _clinical_scope(project, rel, text, review):
     readings = [clean(review.get(key)) for key in ("clinical_reading", "fact_readback")]
     if any(len(value)<12 for value in readings) or readings[0]==readings[1]:
         raise ValueError("Distinguish what readers learn from this section and what you verified against its sources")
+    from .draftquality import argument, current_rules
+    if current_rules(project):
+        argument(Path(rel).stem, text, review)
     if rel != section_path("introduction"):
         return
     quote = clean(review.get("quote"))
@@ -289,6 +292,8 @@ def accept(project,section,review):
     row.update(sha256=_sha256(path),content_sha256=buildproof.content_digest(path))
     row["parameters"]={**params,"status":"accepted","review":{key:review[key] for key in ("quote","clinical_reading","fact_readback")},
                        "retained_wording":{f["id"]:resolutions[f["id"]] for f in findings}}
+    if "argument" in review:
+        row["parameters"]["review"]["argument"] = review["argument"]
     # Preserve the actual accepted facts and paragraph positions, never a second prose copy.
     row["parameters"]["accepted_baseline"] = {"original_sha256":row["sha256"],
         "facts_before":facts(text),"paragraph_sha256":_fingerprints(text)}
@@ -309,4 +314,11 @@ def problems(project,sections,optional=()):
         if (not path.is_file() or row.get("tool")!=TOOL or row.get("parameters",{}).get("status")!="accepted"
                 or row.get("sha256")!=_sha256(path) or not buildproof.inputs_current(row)):
             out.append(f"{rel}: current section-level medical edit/read-back is missing, changed or stale")
+        else:
+            from .draftquality import argument, current_rules
+            if current_rules(project):
+                try:
+                    argument(path.stem, path.read_text(encoding="utf-8"), row["parameters"].get("review", {}))
+                except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                    out.append(f"{rel}: {exc}")
     return out

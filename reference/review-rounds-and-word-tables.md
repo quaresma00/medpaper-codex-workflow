@@ -50,6 +50,41 @@ Existing legacy review archives/freezes remain verifiable. New freezes bind the 
 approved round and its immutable report, not a shared history file that later package rounds
 would change. Do not delete user archives or require analysis replay solely for an upgrade.
 
+## Manuscript handoff from v1.42
+
+Run `review_round.py start --scope manuscript --executor-id <actual-executor> --json`
+at S18. The same identity option applies to a justified restart. Hand the independent
+reader the actual displays and captions first. Release the comparison and assessment
+tasks after the initial reading. Use the returned `round`, `reviewed_artifacts` and
+`report_destination` for the current request. Keep protected manuscript inputs unchanged.
+The reviewer may write the actual report to the designated inbox or supply the Markdown
+response for ingestion. Only the tool publishes the accepted report in the manuscript folder.
+
+With `--json`, every command returns one UTF-8 JSON object on standard output. Read
+`ok` and the process exit code. Successful `status` returns `round` and `record`.
+Errors return `ok=false`, `error.code` and `error.message` with a nonzero exit.
+Human status text is separate on stderr. If a caller loses a response, run
+`review_round.py status --scope manuscript --json` before retrying a state-changing action.
+
+For new manuscript rounds, account for all ten S18 headings in `section_verdicts`.
+Set each to `findings_listed` or `no_actionable_findings` according to the actual inventory.
+In `Critical barriers` and `Required revisions`, place each mandatory item on its own line
+with a unique `[finding:ID]` followed by the exact issue text. Write `None.` when empty.
+Every other actionable observation also needs its own marker, once in its actual section.
+Match each marker to one entry in `findings` with `id`, `section`, `text`, `category`,
+`affects_science`, the reviewed project-relative `file` and an exact within-file `locator`.
+Keep the original identities during revalidation. A new problem gets a new ID.
+
+At S19 close the real correction batch before supplying `--resolutions <file>`.
+Map each corrected ID to `status=fixed`, its original `locator`, a concrete `reason` explaining
+the change, verification and remaining limitation, the `revision_round` identifier, the
+actual substantive passed `check` name and `files` that changed. A corrected source section
+can be listed when it feeds the rebuilt reviewed file. The reviewed output must have
+changed since that finding and match the validated version. Record all changed review
+inputs with `--change`. Only genuine non-scientific preferences may be kept with a reason.
+If an issue recurs, a check predating its reappearance cannot close it. The executor still
+reads the corrected passage, figure or table at the recorded location before handoff.
+
 ## Native Word tables only when required for the selected journal
 
 Scientific XLSX remains the source; do not paste screenshots or convert pipe tables via

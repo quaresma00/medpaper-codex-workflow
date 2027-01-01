@@ -1,5 +1,7 @@
 # S12 - Reconcile artifacts and review Original-article viability before Abstract
 
+GO permits further writing only. Use question_readings from reference/scientific-completeness.md after unaided reading. Review tools/manuscript/maturity.py --literature for unresolved evidence before narrative investment.
+
 Before delegation, check reporting_completeness (tools/manuscript/maturity.py --early).
 Have the same independent reviewer reconstruct each key comparison, population, denominator,
 weighting, precision and inference from the actual displays and text. Identify hidden null results

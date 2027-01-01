@@ -473,6 +473,10 @@ def _selected_checks(state, revision):
     seen = set()
     for row in revision["checks"]:
         spec = row["spec"]
+        if spec["check"] == "literature_coverage" and spec.get("since") == "1.42.0":
+            from .benchmarkmetrics import current_rules
+            if not current_rules(state.project):
+                continue
         if spec["check"] in {"prose_not_lists", "display_numbering_consistent", "journal_profile_valid", "discussion_ready", "early_original_article_review", "section_medical_polished"} and state.pin_excludes(row["stage"], spec.get("since")):
             continue
         contextual = spec["check"] in {"outputs_exist", "handoff_recorded", "decision_recorded", "reference_provenance"}

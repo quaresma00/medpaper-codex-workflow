@@ -6,6 +6,12 @@ from pathlib import Path
 from wfcore import earlyreview,paths
 
 
+def display(payload, **options):
+    payload.update(scope="scientific_feasibility_only",
+                   interpretation="S12 GO 只表示研究可以继续。完整初稿需在 S18 独立审阅和 S19 修订核实后判定。")
+    print(json.dumps(payload, ensure_ascii=False, **options))
+
+
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command",choices=("start","restart","attach","resolve","check","status"))
@@ -31,25 +37,25 @@ def main():
                 if pending:
                     raise ValueError("; ".join(pending[:8]))
             record=earlyreview.start(project,args.executor_id,reconsider=args.reconsider,why=args.why,restart=args.command=="restart")
-            print(json.dumps({key:record.get(key) for key in ("id","input_schema","report_destination","reader_task","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},ensure_ascii=False,indent=2))
+            display({key:record.get(key) for key in ("id","input_schema","report_destination","reader_task","reviewed_artifacts","changed_since_previous","verdict","reconsideration")},indent=2)
         elif args.command=="attach":
             if not args.report: raise ValueError("Supply the actual independent report")
             record=earlyreview.attach(project,args.report)
-            print(json.dumps({"review":record["id"],"verdict":record["verdict"],"report":record["report"]["path"],
-                              "author_notice_required":record["verdict"]!="GO","presentation_findings":[row["id"] for row in record["findings"] if row["category"]=="objective" and not row["affects_science"]]},ensure_ascii=False))
+            display({"review":record["id"],"verdict":record["verdict"],"report":record["report"]["path"],
+                              "author_notice_required":record["verdict"]!="GO","presentation_findings":[row["id"] for row in record["findings"] if row["category"]=="objective" and not row["affects_science"]]})
         elif args.command=="resolve":
             payload=json.loads(args.resolution.read_text(encoding="utf-8")) if args.resolution else {}
             record=earlyreview.resolve(project,args.revision_round,resolutions=payload.get("findings"),meaning_review=payload.get("meaning_review"))
-            print(json.dumps({"review":record["id"],"verdict":record["verdict"],"presentation_round":args.revision_round,
-                              "problems":earlyreview.verify(project)},ensure_ascii=False))
+            display({"review":record["id"],"verdict":record["verdict"],"presentation_round":args.revision_round,
+                              "problems":earlyreview.verify(project)})
         elif args.command=="status":
             record=earlyreview.load(project,earlyreview.RECORD)
             if not record.get("report"):
                 record["pending_changes"] = earlyreview.pending_changes(project,record)
-            print(json.dumps({key:record.get(key) for key in ("id","verdict","marginal_analysis_value","report","pending_changes")},ensure_ascii=False))
+            display({key:record.get(key) for key in ("id","verdict","marginal_analysis_value","report","pending_changes")})
         else:
             problems=earlyreview.verify(project)
-            print(json.dumps({"ok":not problems,"problems":problems},ensure_ascii=False))
+            display({"ok":not problems,"problems":problems})
             return 2 if problems else 0
         return 0
     except (OSError,ValueError,KeyError,TypeError,IndexError,AttributeError) as exc: print("Early review pending: "+str(exc));return 2

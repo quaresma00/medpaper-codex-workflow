@@ -18,7 +18,7 @@ changed science. Unknown equivalence is not automatically presentation.
 1. Continue manuscript round M001 started at S18. Its genuine read-only subagent report must
    already be attached. Later rounds start only after the user's another-round answer:
 ```
-.\.venv\Scripts\python.exe tools/review_round.py start --scope manuscript --delta
+.\.venv\Scripts\python.exe tools/review_round.py start --scope manuscript --delta --executor-id <actual-executor>
 ```
    An upgraded project already at S19 without a round starts one here; preserve its old
    reports/archives and do not replay data or analyses just to upgrade the engine.
@@ -32,7 +32,7 @@ changed science. Unknown equivalence is not automatically presentation.
    substantive `Reader comprehension` and `Medical presentation` sections, severity,
    precise locations and correctable versus validity/author-owned barriers. Before editing:
 ```
-.\.venv\Scripts\python.exe tools/review_round.py attach --scope manuscript --report <report.md>
+.\.venv\Scripts\python.exe tools/review_round.py attach --scope manuscript --report <assigned-report_destination>
 ```
    Attaching verifies that inputs did not change during the review. Never manufacture a
    report, input hash claim or independent identity to make a gate pass.
@@ -51,9 +51,11 @@ changed science. Unknown equivalence is not automatically presentation.
 ```
    Repeat `--change`/`--kept` as needed; omit when none. Set the actual count of unresolved
    objective defects or missing author facts, not an optimistic zero. They block approval.
-   Material scientific corrections need actual independent post-fix revalidation before
-   owner checks close: attach its current hash-bound report with `--revalidation`. This may
-   be the same reviewer following up in the same round; retain the original report.
+   For v1.42 use reference/scientific-completeness.md. After changing reviewed sources or
+   addressing a quality objection, use prepare-revalidation and the same reader for the
+   affected evidence only. Attach the response with --revalidation before review close.
+   Pass --resolutions for the original actionable findings. REVISE or NOT_READY remains
+   a working draft until corrected and independently revalidated.
 5. On v1.39 close runs the S19 checks that do not require an author decision. Resolve
    blockers before asking. Show the actual files, or use `tools/review_round.py present
    --scope manuscript` to produce an author reading copy from this closed round. No

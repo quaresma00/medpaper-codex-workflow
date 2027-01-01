@@ -2,7 +2,7 @@
 name: medpaper-codex-pipeline
 description: Run the gated medical-research, manuscript and submission pipeline in this repository, including repeated user revisions. Not for unrelated finished-paper review or non-medical writing.
 metadata:
-  version: "1.41.0"
+  version: "1.42.0"
   entrypoint: ".\\.venv\\Scripts\\python.exe tools\\wf.py status"
 ---
 
@@ -10,6 +10,11 @@ metadata:
 
 The workspace pipeline/pipeline.toml and active stage card own execution. If .venv is
 absent, use uv run --python 3.13 python bootstrap.py.
+
+S12 GO means the science may proceed. Call S17 a working draft. Under v1.42 use
+reference/scientific-completeness.md for real argument passages, result displays and
+independent decisions on all weak dimensions and author objections. Show the complete
+draft only after S19 close. Never self-dismiss sparse evidence as concision.
 
 From v1.38, draft a complete journal-independent paper. Read recent close full
 texts for evidence and display tasks. Withhold publication length, citation and display

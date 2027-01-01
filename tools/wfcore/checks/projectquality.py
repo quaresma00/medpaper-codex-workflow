@@ -29,7 +29,7 @@ def medical_display_story(ctx):
     from ..displayquality import story_problems
     from ..benchmark import dossier
     try:
-        problems=story_problems(load(ctx.project,"01_protocol/artifact_plan.json"),dossier(ctx.project))
+        problems=story_problems(load(ctx.project,"01_protocol/artifact_plan.json"),dossier(ctx.project), project=ctx.project)
     except (OSError,ValueError,KeyError,TypeError) as exc: problems=[str(exc)]
     return Result(not problems,"medical_display_story","; ".join(problems[:8]) or "Core medical reader tasks mapped to actual main/supplement displays and comparator decisions")
 
@@ -133,10 +133,14 @@ def manuscript_size_health(ctx):
         data=metrics_report(ctx.project)
         words=", ".join(f"{key}={n if n is not None else 'unknown'}" for key,n in data["words"].items())
         issues=" | ".join(f"{key}: {', '.join(notes)}" for key,notes in data["attention"].items())
+        signals = data.get("signals", {})
+        if signals:
+            issues += " Independent assessment pending: " + " | ".join(
+                f"{domain}={','.join(keys)}" for domain,keys in signals.items())
         return Result(not issues,"manuscript_size_health",
                       f"{data.get('count_unit', 'Comparable prose')} {words}. Body total {data.get('body_word_total', 'unknown')}, "
                       f"distinct body citations {data.get('main_reference_total', 'unknown')}, main bibliography {data['main_total']}. " +
-                      (issues + ". Explain once in executor acceptance; never pad." if issues else "No quantity signal."),
+                      (issues + ". Investigate coverage. Independent adjudication of active gaps is required before handoff. Never pad." if issues else "No quantity signal."),
                       severity="warn")
     except (OSError,ValueError,TypeError,KeyError) as exc: return Result(False,"manuscript_size_health",str(exc))
 

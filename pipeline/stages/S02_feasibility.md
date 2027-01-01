@@ -1,5 +1,7 @@
 # S02 - Feasibility: real literature scan + go/no-go #1
 
+Use tools/manuscript/maturity.py --literature for the read-only discovery summary. Treat truncation and missing records as open uncertainty.
+
 The requested target is a publishable SCIE Original article. If current evidence supports
 NO_GO, only another article type, or no decision-relevant further analysis, tell the user
 immediately with concrete reasons and choices. Do not silently switch article type or keep

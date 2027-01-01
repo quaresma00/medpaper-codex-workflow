@@ -103,6 +103,9 @@ def export(project,scope,words, *, author=False):
     current=reviewrounds.inputs(project,scope)
     rendered={}
     record = reviewrounds.latest(project,scope) or {}
+    if scope == "manuscript":
+        from .draftquality import require_draft
+        require_draft(project, record, current=current)
     if author:
         if (scope != "manuscript" or not record.get("closed_at") or record.get("user_decision")
                 or record.get("unresolved") or record.get("after") != current):

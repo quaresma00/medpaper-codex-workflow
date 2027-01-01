@@ -37,9 +37,10 @@ class RecentBenchmarkTests(unittest.TestCase):
         self.doc["comparator_selection"]={"version":1,"searched_at":str(today),"period_start":str(today-timedelta(days=730)),
            "selection_basis":"Synthetic matched design and clinical comparison fixtures, not an actual medical search.",
            "searches":[{"query":"synthetic recent comparison","translation":"synthetic recent comparison","cache_file":self.search,"sha256":_sha256(self.project/self.search)}]}
-        for entry in library["entries"]:entry["year"]=str(today.year)
+        published = today - timedelta(days=14)
+        for entry in library["entries"]:entry["year"]=str(published.year)
         for row in self.doc["comparators"]:
-            row["published_at"]=str(today-timedelta(days=14))
+            row["published_at"]=str(published)
             rel=row["fulltext"]
             text=(self.project/rel).read_text(encoding="utf-8").replace("</body>","<p>Figure 1. Synthetic primary finding. Figure 2. Synthetic comparison.</p></body>")
             self.base.text(rel,text);row["sha256"]=_sha256(self.project/rel)

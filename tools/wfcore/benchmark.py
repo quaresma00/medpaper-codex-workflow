@@ -129,6 +129,7 @@ def protected_plan(doc):
     if "floor_source" in references: result["references"]["floor_source"] = references["floor_source"]
     if "library_floor" in references: result["references"]["library_floor"] = references["library_floor"]
     for original, fixed in zip(doc.get("comparators", []), result["comparators"]):
+        if "study_match" in original: fixed["study_match"] = original["study_match"]
         if "published_at" in original: fixed["published_at"] = original["published_at"]
         if "supplementary_sources" in original: fixed["supplementary_sources"] = original["supplementary_sources"]
     return result
@@ -266,7 +267,8 @@ def observation_problems(project, row, path, *, defer_counts=False):
         xml = _article(path)
         if not defer_counts:
             from .maturity import enabled
-            actual = jats_metrics(path, xml, legacy=not enabled(project))
+            from .benchmarkmetrics import current_rules
+            actual = jats_metrics(path, xml, legacy=not enabled(project), current=current_rules(project))
         inventory = obs.get("display_inventory") or []
         for tag, prefix, kind in (("fig", r"(?:figure|fig\.?)", "main_figure"), ("table-wrap",r"table","main_table")):
             registered = {int(num[0]) for d in inventory if isinstance(d,dict) and d.get("kind")==kind
@@ -360,6 +362,10 @@ def recent_comparator_problems(project, doc, entries, *, fresh=False):
         exception=selection.get("count_exception", {})
         if not substantive(exception.get("reason")) or len(str(exception.get("reason", "")))<80:
             problems.append("Read about 5–10 recent close full texts; a genuinely sparse/different field needs a concrete search-based count exception, never cost or convenience")
+    from .benchmarkmetrics import current_rules
+    if current_rules(project):
+        from .draftquality import comparator_issues
+        problems.extend(comparator_issues(rows))
     exceptions=selection.get("older_article_exceptions", {})
     for row in rows:
         key=row.get("citekey"); entry=entries.get(key,{})
@@ -406,8 +412,11 @@ def verify_benchmark(project: Path, layer="science", *, require_lock=True) -> li
     measured = measured_benchmark(project, doc)
     if measured and doc.get("closest_citekey") not in {row.get("citekey") for row in rows}:
         problems.append("Identify the closest actual comparator by closest_citekey")
-    if len(rows) < 2 or len({row.get("citekey") for row in rows}) != len(rows):
-        problems.append("Use multiple distinct close full-text comparators; duplicated records are not independent examples")
+    from .benchmarkmetrics import current_rules
+    sparse = (layer == "science" and current_rules(project) and len(rows) == 1 and
+              len({s.get("cache_file") for s in doc.get("comparator_selection",{}).get("searches",[])}) >= 2)
+    if (len(rows) < 2 and not sparse) or len({row.get("citekey") for row in rows}) != len(rows):
+        problems.append("Use multiple distinct close full texts. A single original needs documented expanded searches and a scientific count exception")
     if not substantive(doc.get("adequacy_rationale")): problems.append("Explain comparator fit and evidence/access limitations")
     if layer=="science":
         problems.extend(recent_comparator_problems(project,doc,entries,fresh=not require_lock))
@@ -541,7 +550,7 @@ def seal(project: Path, layer="science"):
         from .state import version_tuple
         if version_tuple(str(state.data.get("pipeline_version","0"))) >= (1,22,0):
             from .displayquality import story_problems
-            problems += story_problems(load(project,"01_protocol/artifact_plan.json"),dossier(project))
+            problems += story_problems(load(project,"01_protocol/artifact_plan.json"),dossier(project), project=project)
     if problems: raise ValueError("; ".join(problems[:8]))
     path = project / f".wf/benchmark_{layer}_lock.json"; doc = dossier(project, layer)
     if path.is_file() and load(project, path.relative_to(project).as_posix()).get("plan_hash") != plan_hash(doc):
@@ -610,7 +619,12 @@ def coverage(project: Path, section=None, *, library_only=False, layer="science"
                 or not set(chosen).issubset(set(citekeys(passage)))):
             problems.append(f"{role['id']}: actual argument passage does not cite its declared supporting sources")
     if review:
-        problems.extend(reverse_problems(project, doc, entries, combined, usage))
+        problems.extend(reverse_problems(project, doc, entries, combined, usage, reassess=enforce))
+    elif layer == "science" and section in {"introduction","discussion"}:
+        from .benchmarkmetrics import current_rules
+        if current_rules(project):
+            from .literaturereview import section_problems
+            problems.extend(section_problems(project, doc, entries, section))
     return problems
 
 
@@ -895,6 +909,10 @@ def verify_acceptance(project, layer="science", *, final=False, report=None):
     problems = []
     from .maturity import enabled, reporting_problems, deviation_problems
     current_policy = enabled(project)
+    from .benchmarkmetrics import current_rules
+    if layer == "science" and current_rules(project):
+        from .sectionwriting import problems as section_problems
+        problems.extend(section_problems(project, BODY))
     if current_policy:
         problems.extend(reporting_problems(project, journal=layer == "journal", final=final))
     problems.extend(coverage(project, layer=layer))

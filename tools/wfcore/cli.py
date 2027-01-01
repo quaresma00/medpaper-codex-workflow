@@ -239,11 +239,16 @@ def cmd_status(args) -> int:
                      if revision.get("schema_version") == 2 and active else
                      _closure(st,proj) or f"Read tools/wf.py card {stage.id}; complete outputs; run advance."),
         }
+        from .draftquality import current_rules, progress
+        if current_rules(proj) and stage.id[:3] in {"S12","S13","S14","S15","S16","S17","S18","S19"}:
+            payload["recorded_draft_status"] = progress(proj)
         if args.json:
             print(json.dumps(payload, indent=2, ensure_ascii=False))
         else:
             print(f"{payload['pipeline']} | {stage.id} | {stage.title}")
             print("Versions: engine={engine}, state={state}, completed-gate pin={pin} (wf migrate changes pin)".format(**payload["versions"]))
+            if "recorded_draft_status" in payload:
+                print("Recorded only. GO means research may continue. " + json.dumps(payload["recorded_draft_status"], ensure_ascii=False))
             print("Missing outputs: " + (", ".join(missing) or "none"))
             print(f"Feedback: {active or 'none'} {revision.get('status', '')}")
             if stage.index >= pipe.stage("S20_journal").index:
@@ -576,6 +581,9 @@ def cmd_decide(args) -> int:
         print("rationale too short (need >= 40 chars). A decision without a reason is a guess.")
         return 1
     try:
+        from .benchmarkmetrics import current_rules
+        if args.name == "independent_publishability" and current_rules(st.project):
+            raise ValueError("Use review_round.py attach or ingest. Only the actual independent report sets its verdict")
         if (args.name, args.value) in {("analysis_converged", "YES"), ("go_nogo_2", "GO")}:
             from . import maturity
             if maturity.enabled(st.project):
@@ -588,6 +596,8 @@ def cmd_decide(args) -> int:
         return 2
     st.add_note(f"[DECISION] {args.name} = {args.value}\n{args.why}")
     print(f"recorded {args.name} = {args.value}")
+    if args.value == "GO":
+        print("Science may proceed. No completed manuscript or submission readiness is certified.")
     return 0
 
 

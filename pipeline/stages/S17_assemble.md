@@ -1,5 +1,7 @@
 # S17 - Select the title and assemble the complete manuscript
 
+Call this a working draft. Use tools/manuscript/maturity.py and reference/scientific-completeness.md. Investigate combined signals now. Executor explanations alone cannot qualify this version for approval.
+
 Follow reference/scientific-completeness.md. Draft fully before measuring. Use the actual
 assembled paper, not stale chapter files. Revisit S13 usage.json and the closest and opposing
 research, then trace reporting_questions back from Results and real displays. Use

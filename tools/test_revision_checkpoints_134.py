@@ -198,11 +198,16 @@ class RevisionCheckpointTests(unittest.TestCase):
         self.assertEqual(len(revision.scope_problems(self.project, row)), 4)
 
     def transfer(self):
-        self.state.data["current"] = "S24_package_human_review"
+        self.state.data["current"] = "S20_journal"
         self.state.save()
         target = {"journal": "Synthetic A", "issn": "1234-5678", "article_type": "Original article"}
-        with patch("wfcore.scientificfreeze.verify", return_value=(True, [], {"freeze_id": "synthetic fixture"})):
+        freeze = {"freeze_id": "synthetic fixture", "review_round_id":"M001"}
+        jc.selection_request(self.state, freeze, words="Prepare the first synthetic target journal", action="target")
+        with patch("wfcore.scientificfreeze.verify", return_value=(True, [], freeze)):
             original = jc.begin(self.project, target)
+            self.state.load()
+            self.state.data["current"] = "S24_package_human_review"
+            self.state.save()
             self.text(".wf/benchmark_journal_lock.json", "Old journal benchmark")
             self.text(".wf/benchmark_science_lock.json", "Scientific benchmark")
             self.text("08_submission/independent_submission_audit.md", "Approved old audit")

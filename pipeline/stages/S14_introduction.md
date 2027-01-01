@@ -1,5 +1,7 @@
 # S14 - Introduction
 
+Use the v1.42 argument map in reference/scientific-completeness.md. Verify clinical consequences, the nearest evidence, the unresolved question and the design contribution in real prose.
+
 ## Purpose
 Write the Introduction from the verified library, read full-text comparators and `notes.md`. One file,
 this stage only.

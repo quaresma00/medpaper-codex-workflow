@@ -102,6 +102,7 @@ class Receipts:
                 manifest = self.project / "06_refs/fulltext/retrieval_manifest.json"
                 if manifest.is_file():
                     parsed = json.loads(manifest.read_text(encoding="utf-8"))
+                    patterns.extend(r["fulltext"] for r in parsed.get("retrievals", []) if r.get("fulltext"))
                     patterns.extend(item["fulltext"] for r in parsed.get("retrievals", [])
                                     for item in r.get("components", []))
                 patterns.extend(("06_refs/usage.json", "06_refs/deepread/deepread_index.json", "01_protocol/feasibility.md", ".wf/benchmark_science_lock.json",
@@ -170,6 +171,18 @@ class Receipts:
             from .benchmark import acceptance_files, acceptance_rel
             layer, final = spec.get("layer", "science"), spec.get("final", False)
             report_rel = acceptance_rel(layer, final)
+            if layer == "science":
+                from .buildproof import RECEIPTS
+                from .benchmarkmetrics import current_rules
+                if current_rules(self.project):
+                    patterns.append(RECEIPTS)
+                    from .buildproof import load as receipts_for, project_inputs
+                    from .benchmarkmetrics import BODY
+                    receipts = receipts_for(self.project)
+                    for name in BODY:
+                        row = receipts.get(f"07_manuscript/{name}.md")
+                        if row:
+                            patterns.extend(project_inputs(self.project,row))
             patterns.extend((report_rel, f".wf/benchmark_{layer}_lock.json", "06_refs/verified.json",
                              "06_refs/fulltext/retrieval_manifest.json", "07_manuscript/claim_bindings.json",
                              "08_submission/integration/claim_bindings.json"))

@@ -28,6 +28,10 @@ def run_stage(pipeline, state, project: Path, stage, *, reuse: bool = False, rec
         return results
     for spec in stage.gate:
         name = spec.get("check")
+        if name == "literature_coverage" and spec.get("since") == "1.42.0":
+            from .benchmarkmetrics import current_rules
+            if not current_rules(project):
+                continue
         if name in {"prose_not_lists", "display_numbering_consistent", "journal_profile_valid",
                     "medical_display_story", "medical_display_production", "journal_requirements_current", "discussion_ready", "early_original_article_review", "section_medical_polished"} and state.pin_excludes(stage.id, spec.get("since")):
             results.append(Result(True, name, "new presentation gate not retroactive to this pinned completed stage; wf migrate opts in"))

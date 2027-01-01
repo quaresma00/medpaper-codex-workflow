@@ -1,4 +1,6 @@
 # S08 - Methods
+
+At v1.42 acceptance locate the Methods argument in current paragraphs per reference/scientific-completeness.md.
 Read the Methods section of `reference/medical-writing.md`. Use actual methods and true
 post-hoc status; internal plan history stays backstage. Reuse already-read study context.
 

@@ -26,7 +26,7 @@ _UNITS = {"mmHg", "kPa", "Pa", "mL", "dL", "µL", "μL", "mIU", "IU", "mEq",
           "kDa", "Hz", "MHz", "kHz", "GHz", "mV", "mA", "kV", "kJ", "mGy", "Gy",
           "mSv", "MBq", "Bq", "µmol", "μmol", "mmol", "cmH2O", "m2", "cm2", "mm2",
           "m3", "cm3", "mm3", "kg", "mg", "ng", "kg/m2", "kg/m²"}
-_DASH = str.maketrans("‐‑–−", "----")
+_DASH = str.maketrans("‐‑–−（）％", "----()%")
 _WORD = r"[A-Za-z][A-Za-z0-9]*(?:-(?:\d+[A-Za-z0-9]*|[A-Z][A-Z0-9]*|[α-ω]))*"
 _TOKEN = re.compile(r"(?<!\w)" + _WORD + r"(?!\w)")
 _INITIALS = r"(?-i:\b[A-Z]{2,4}(?:,?\s+(?:and\s+)?[A-Z]{2,4}){0,5})"
@@ -115,6 +115,11 @@ def _definition(before, after, term, glossary):
     opening = re.search(r"[(\[]\s*(?:\d{1,3}(?:\.\d+)?\s*%\s*)?$",before)
     if opening and re.match(r"^\s*(?:[)\]]|[,;][^()\[\]\n]{1,90}[)\]])",after):
         name = _before(before[:opening.start()],term)
+        # A confidence level qualifies a statistic, not the preceding outcome.
+        # Still recognize an explicit full term such as confidence intervals (95% CIs).
+        if "%" in opening[0]:
+            if not re.fullmatch(r"(?:confidence|credible|prediction|uncertainty|reference) (?:interval|limit)s?", name, re.I):
+                return "", False
         if name or re.match(r"^\s*[)\]]", after):
             return name, True
     marker = _DENOTES.match(after)

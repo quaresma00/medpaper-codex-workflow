@@ -46,6 +46,8 @@ def _plan(project):
         raise ValueError("Use executed result JSON as evidence")
     if not isinstance(story.get("ancillary_facts", {}), dict):
         raise ValueError("ancillary_facts must map unused fact IDs to specific purposes")
+    from .draftquality import current_rules, question_issues
+    modern = current_rules(project)
     for task in tasks:
         key, priority = task.get("id"), task.get("priority")
         if not _text(key) or key in seen or not _text(task.get("question")):
@@ -87,6 +89,8 @@ def _plan(project):
             needed = {"estimate","ci_low","ci_high"} & {k for k,v in values.items() if v is not None}
             if needed - set(fields):
                 errors.append(f"{key}: include {ident} effect/precision {sorted(needed-set(fields))}")
+        if modern:
+            errors.extend(question_issues(task, catalog, sources))
         if task.get("comparison") not in (None, "descriptive", "inferential"):
             errors.append(f"{key}: specify descriptive or inferential comparison when applicable")
         if task.get("comparison") == "inferential":
@@ -149,7 +153,7 @@ def _visible(project, root, early, final, catalog):
     outline = _outline(results)
     check_axis = None
 
-    def record(row, location, sheet=None):
+    def record(row, location, sheet=None, display=None):
         nonlocal check_axis
         if row.get("kind") == "unit_scale":
             return
@@ -171,7 +175,7 @@ def _visible(project, root, early, final, catalog):
                 return
         for ident in row.get("fact_ids", []):
             fields = None if matches is None else {f for key, f in matches if key == ident}
-            locations.setdefault(ident, []).append((location, row["text"], fields))
+            locations.setdefault(ident, []).append((location, row["text"], fields, display))
 
     for row in rows:
         if (row.get("path") == rel and _text(row.get("text")) and row["text"] in results
@@ -202,7 +206,7 @@ def _visible(project, root, early, final, catalog):
                 cells, book = books[path]
                 current = cells.get((row["sheet"],row["cell"]))
                 if current is not None and current == row.get("text"):
-                    record(row, group, book[row["sheet"]] if book else None)
+                    record(row, group, book[row["sheet"]] if book else None, table["id"])
     figures = {e["id"]:(group,e) for group in ("main_figures","supp_figures") for e in plan.get(group,[])}
     readings = {}
     for row in inputs.get("figure_readings", []):
@@ -216,7 +220,7 @@ def _visible(project, root, early, final, catalog):
         for ident, fields in row["findings"].items():
             if not isinstance(fields, list) or not fields:
                 raise ValueError(f"{row['id']}: identify the visible fields for {ident}")
-            readings.setdefault(ident, []).append((group,entry["source_results"],fields))
+            readings.setdefault(ident, []).append((group,entry["source_results"],fields,row["id"]))
     return inputs, results, locations, readings, problems
 
 
@@ -253,8 +257,17 @@ def reporting_problems(project, *, plan_only=False, early=False, journal=False, 
     issues.extend(errors)
     if not isinstance(inputs.get("result_passages", {}), dict):
         raise ValueError("result_passages must map reporting question IDs to current Results quotations")
+    from .draftquality import current_rules
+    modern = not journal and current_rules(project)
+    if modern:
+        from .benchmark import dossier
+        from .displayquality import story_problems
+        doc = dossier(project)
+        issues.extend(story_problems(load(project, "01_protocol/artifact_plan.json"), doc, project=project))
+        mapping = doc["adaptation"]["displays"].get("question_map", {})
     for task in tasks:
         key = task["id"]
+        displays = mapping.get(key,{}).get("display_ids",[]) if modern else []
         main = task["priority"] == "primary"
         quote = _text(inputs.get("result_passages", {}).get(key))
         if not task.get("findings") or task["priority"] == "interpretation":
@@ -262,12 +275,24 @@ def reporting_problems(project, *, plan_only=False, early=False, journal=False, 
                 issues.append(f"{key}: explain the actual finding, limitation or changed interpretation in Results")
         for ident, fields in task.get("findings", {}).items():
             fact = catalog[ident]
-            visible = [(text, seen) for location, text, seen in locations.get(ident, [])
+            visible = [(text, seen) for location, text, seen, _ in locations.get(ident, [])
                        if not main or not location.startswith("supp_")]
             passages = [text for text, _ in visible]
             printed = {field for _, seen in visible for field in (seen or [])}
-            visual = {field for group,sources,seen in readings.get(ident,[]) if fact["source"] in sources
+            visual = {field for group,sources,seen,_ in readings.get(ident,[]) if fact["source"] in sources
                       and (not main or group=="main_figures") for field in seen}
+            if modern and (main or task["priority"] == "interpretation") and displays:
+                # Keep precision and its estimate together in at least one designated display.
+                shown = {}
+                for _, _, seen, display in locations.get(ident, []):
+                    if display in displays:
+                        shown.setdefault(display,set()).update(seen or [])
+                for _, sources, seen, display in readings.get(ident, []):
+                    if display in displays and fact["source"] in sources:
+                        shown.setdefault(display,set()).update(seen)
+                if not any(set(fields) <= values for values in shown.values()):
+                    issues.append(f"{key}: show {ident} and its required fields together in a mapped display. "
+                                  "The reader should not reconstruct a contrast or precision from scattered values")
             # New and opted-in rows contributed their exact fields above. Only historical
             # rows without occurrence-level attribution retain the old magnitude check.
             missing = _missing_fields(fact["values"], [name for name in fields if name not in visual | printed],

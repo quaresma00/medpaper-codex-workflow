@@ -43,6 +43,13 @@ def assignment(project, inputs, changed=None):
                 raise ValueError(f"{key}: reader needs a unique ID, actual file and its caption source")
             first[key] = {"file": rel, "captions": captions}
     result = {"displays": first}
+    from .benchmarkmetrics import current_rules
+    if current_rules(project):
+        from .benchmark import dossier
+        mapping = dossier(project)["adaptation"]["displays"]["question_map"]
+        result["questions_after_reading"] = {
+            key: [i for i in spec.get("display_ids", []) if i in first]
+            for key, spec in mapping.items() if set(spec.get("display_ids", [])) & first.keys()}
     if changed is None or "01_protocol/artifact_benchmark.md" in changed:
         row = closest(project)
         if inputs.get(row["fulltext"]) != str(row["sha256"]).upper():
@@ -73,6 +80,21 @@ def verify(task, evidence, project=None):
         if before == after or before in seen:
             raise ValueError(f"{key}: copied display reading or duplicated source check")
         seen.add(before)
+    questions = task.get("questions_after_reading", {})
+    if questions:
+        checks = evidence.get("question_readings", {})
+        if not isinstance(checks, dict) or checks.keys() != questions.keys():
+            raise ValueError("Read back each assigned clinical comparison after the unaided reading")
+        for key, displays in questions.items():
+            row = checks[key]
+            if (row.get("display_id") not in displays or len(_normal(row.get("comparison"))) < 12
+                    or not all(_normal(row.get(k)) for k in ("unit", "time", "uncertainty"))
+                    or row.get("decision") not in {"legible","revise"}):
+                raise ValueError(f"{key}: record the real comparison, unit, time and uncertainty in the mapped display")
+            if row["decision"] == "revise" and (evidence.get("verdict") in {"GO", "READY"} or
+                    not any(f.get("id")==row.get("finding_id") and f.get("category")!="preference"
+                            for f in evidence.get("findings", []))):
+                raise ValueError(f"{key}: the core display task is unresolved. Require a linked correction")
     target = task.get("compare_after_reading")
     if not target:
         return

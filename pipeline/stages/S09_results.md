@@ -1,5 +1,7 @@
 # S09 - Results
 
+At v1.42 acceptance map the Results argument and precision per reference/scientific-completeness.md.
+
 Use reporting_questions from S06. Write the actual primary comparison with magnitude and
 precision where estimable. Explain meaningful null findings, missingness and interpretation-changing
 supplemental results. Never infer significance from separate intervals. Bind the current Results

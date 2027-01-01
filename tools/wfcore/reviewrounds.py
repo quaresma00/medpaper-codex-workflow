@@ -45,6 +45,12 @@ def inputs(project: Path, scope: str, *, protocol_context: bool | None = None, e
             if readerfirst.enabled(project):
                 comparator = readerfirst.closest(project)
                 files[comparator["fulltext"]] = comparator["sha256"].upper()
+        from .benchmarkmetrics import current_rules
+        if current_rules(project):
+            from .benchmark import acceptance_files, acceptance_rel
+            for rel in acceptance_files(project, "science") | {acceptance_rel("science"), ".wf/benchmark_science_lock.json"}:
+                if rel not in files:
+                    files[rel] = _sha256(_safe_path(project,rel)[1])
         return dict(sorted(files.items()))
     if scope != "package":
         raise ValueError("unknown review scope")
@@ -89,11 +95,15 @@ def input_drift(project: Path, before: dict, after: dict, containers: dict | Non
     return result
 
 
-def start(project: Path, scope: str, *, delta: bool | None = None, author_only: bool | None = None) -> dict:
+def start(project: Path, scope: str, *, delta: bool | None = None, author_only: bool | None = None, executor_id=None) -> dict:
     previous = latest(project, scope)
     from .state import State,version_tuple
     version=str(State(project).load().data.get("pipeline_version","0"))
-    pin=str(State(project).load().data.get("engine_pin","0"))
+    pin=str(State(project).load().data.get("engine_pin") or version)
+    from . import draftquality as quality
+    strict = scope == "manuscript" and quality.current_rules(project)
+    if strict and not quality.normal(executor_id):
+        raise ValueError("Record the actual --executor-id for independent manuscript assessment")
     if author_only is None: author_only=scope=="package" and version_tuple(pin)>=(1,29,0)
     if author_only and scope!="package": raise ValueError("Author-only presentation applies only to the package; manuscript independent review remains required")
     if delta is None: delta=bool(previous)
@@ -125,6 +135,11 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
               "previous_round": previous["id"] if previous else None,
               "report": None, "closed_at": None, "after": {}, "changes": [], "kept": [],
               "user_decision": None}
+    if strict:
+        record.update(schema_version=7, executor_id=executor_id, assessment_task=quality.assignment(project))
+        if mode == "delta":
+            selection[quality.MASTER] = current[quality.MASTER]
+            record["reader_task"] = readerfirst_task(project, current, differences)
     if author_only:
         record.update(review_kind="author_package",schema_version=6,mode="author presentation",
                       presented_artifacts=current,findings=[],reports=[])
@@ -162,17 +177,24 @@ def start(project: Path, scope: str, *, delta: bool | None = None, author_only: 
     return record
 
 
-def restart(project: Path, scope: str, why: str) -> dict:
+def readerfirst_task(project, current, differences):
+    from .readerfirst import assignment
+    return assignment(project, current, set(differences))
+
+
+def restart(project: Path, scope: str, why: str, *, executor_id=None) -> dict:
     record = latest(project, scope)
     if not record or len(why.strip()) < 8:
         raise ValueError("restart requires an existing round and a specific recovery reason")
     if (record.get("user_decision") or {}).get("value") == "no_further_review":
         raise ValueError("Preserve the approved review. Use a scoped correction for new changes")
+    if record.get("schema_version") == 7:
+        executor_id = executor_id or record["executor_id"]
     record["closed_at"] = record.get("closed_at") or now()
     record["user_decision"] = {"value": "abandoned", "words": why, "at": now()}
     record["recovery_reason"] = why
     save(project, record)
-    return start(project, scope)
+    return start(project, scope, executor_id=executor_id)
 
 
 def prepare_revalidation(project: Path, scope: str) -> dict:
@@ -182,6 +204,12 @@ def prepare_revalidation(project: Path, scope: str) -> dict:
     from .reviewguard import snapshot
     current = inputs(project, scope)
     record["revalidation_request"] = {"inputs": current, "reading_guard": snapshot(project)}
+    if record.get("schema_version") == 7:
+        from .draftquality import assignment
+        differences = changed(record.get("reviewed_after", record["before"]), current)
+        record["revalidation_request"].update(assessment_task=assignment(project),
+            reader_task=readerfirst_task(project, current, differences), changed=differences,
+            report_destination=f".wf/review_inbox/{record['id']}.review{len(record['reports'])+1}.md")
     save(project, record)
     return record
 
@@ -248,14 +276,23 @@ def attach(project: Path, scope: str, report: Path, *, revalidation: bool = Fals
     for heading in headings:
         if len(bodies.get(heading, "")) < 80:
             raise ValueError(f"review needs substantive {heading} findings")
+    strict = record.get("schema_version") == 7
+    if strict:
+        from . import draftquality as quality, readerfirst
+        review_request = record["revalidation_request"] if revalidation else record
+        if report.resolve() != _safe_path(project, review_request["report_destination"])[1].resolve():
+            raise ValueError("Use the assigned report_destination or ingest the exact saved reply")
+        if revalidation or not record.get("clinical_reading_required"):
+            readerfirst.verify(review_request.get("reader_task"), evidence[0], project)
+        task = review_request["assessment_task"]
+        if quality.objections(project) != task["objections"]:
+            raise ValueError("Author quality feedback changed during reading")
     if record.get("schema_version",1)>=3:
         from .reviewfindings import catalogue
-        catalogue(text,evidence[0],headings)
-        if revalidation:
-            previous_findings={r["id"]:r for r in record.get("findings",[])}
-            for row in evidence[0].get("findings",[]):
-                if row["id"] in previous_findings and row["text"]!=previous_findings[row["id"]]["text"]:
-                    raise ValueError("A revalidation cannot reuse an old finding ID for a different issue")
+        catalogue(text, evidence[0], headings, strict=strict,
+                  previous=record.get("findings",[]) if revalidation else (), reviewed=selection)
+    if strict:
+        verdict = quality.verify_assessment(project, record, task, evidence[0], bodies, selection)
     history = record.setdefault("reports", [])
     relative = f"{ROOT}/{record['id']}.review{len(history) + 1}.md"
     destination = project / relative
@@ -264,6 +301,17 @@ def attach(project: Path, scope: str, report: Path, *, revalidation: bool = Fals
     record["report"] = {"path": relative, "sha256": _sha256(destination), "attached_at": now()}
     history.append(record["report"])
     incoming=evidence[0].get("findings", [])
+    if strict:
+        from .state import State
+        record.update(assessment_task=task, verdict=verdict, reviewer=evidence[0]["reviewer"])
+        record["report"]["verdict"] = verdict
+        for row in incoming:
+            record.setdefault("finding_origins", {})[row["id"]] = {
+                "sha256": selection[row["file"]], "attached_at": record["report"]["attached_at"]}
+        if not revalidation:
+            _write_summary(project/quality.PUBLISHED, [text])
+        State(project).load().record_decision("independent_publishability", verdict,
+            f"Independent manuscript review {record['id']} at {relative}, {record['report']['sha256']}")
     if revalidation and record.get("schema_version",1)>=3:
         merged={r["id"]:r for r in record.get("findings",[])}
         merged.update({r["id"]:r for r in incoming}); incoming=list(merged.values())
@@ -313,6 +361,8 @@ def preapproval(project):
     state = State(project).load()
     if state.current != "S19_human_review":
         raise ValueError("Present a scientific draft for approval only at S19")
+    from .draftquality import require_draft
+    require_draft(project, latest(project, "manuscript"), closing=True)
     pipeline = registry.load(state.config())
     stage = pipeline.stage(state.current)
     # The human summary is emitted by close itself, before the real reply.
@@ -365,6 +415,8 @@ def close(project: Path, scope: str, changes: list, kept: list, unresolved: int 
         raise ValueError("record each changed/removed review artifact: " + ", ".join(sorted(missing)))
     from .determinism import content_sha256
     if scope=="manuscript" and record.get("preapproval_required"):
+        if unresolved and record.get("schema_version") == 7:
+            raise ValueError("Working draft. Resolve all required corrections before author handoff")
         preapproval(project)
         if inputs(project,scope) != current:
             raise ValueError("Review sources changed during preapproval checks")
@@ -396,10 +448,14 @@ def decide(project: Path, scope: str, answer: str, words: str) -> dict:
         raise ValueError("preserve the explicit user answer; generic continuation is not approval")
     if answer == "no_further_review" and words.strip() != "我确认这一版":
         raise ValueError("Ask for exactly 我确认这一版, referring to this displayed round and current files; do not infer approval from phrasing")
-    if input_drift(project, record["after"], inputs(project, scope), record.get("container_inputs")):
+    current = inputs(project, scope)
+    if input_drift(project, record["after"], current, record.get("container_inputs")):
         raise ValueError("review files/context changed after closure; do not reuse this approval")
     if answer == "no_further_review" and record.get("unresolved"):
         raise ValueError("unresolved objective defects/user-owned facts prevent approval; preferences may be kept with reasons")
+    if scope=="manuscript" and answer=="no_further_review":
+        from .draftquality import require_draft
+        require_draft(project, record, current=current)
     if scope=="package" and answer=="no_further_review":
         require_current(project)
     existing = record.get("user_decision")
@@ -468,7 +524,27 @@ def summary(project: Path, record: dict) -> None:
                "\n".join(f"- Not adopted {key}: {why}" for key, why in record["kept"]) or "No unadopted findings.",
                json.dumps(record.get("user_decision"), ensure_ascii=False)]
     if scope == "manuscript":
+        if record.get("schema_version") == 7:
+            verdicts = " → ".join(r["verdict"] for r in record["reports"])
+            content[1] = f"独立审阅结论 {verdicts}。S12 只评估科学可行性。\n\n" + content[1]
+            content[3] += "\n\n" + "\n".join(
+                f"- {k} · {v['locator']} · {v['reason']} ({v['revision_round']}, {v['check']})"
+                for k,v in record.get("finding_resolutions", {}).items())
+            if not record.get("user_decision"):
+                content[4] = "完整初稿，待作者审阅。尚未确认，未授权选刊或投稿。"
         author = record.get("author_feedback")
+        if record.get("schema_version") == 7:
+            from .draftquality import MASTER
+            content[0] = "\n".join(f"- {rel}" for rel in record["after"] if rel == MASTER or rel in {
+                "07_manuscript/supplementary_methods.md", "06_refs/refs.bib", "06_refs/refs.ris"
+            } or rel.startswith(("04_tables/", "05_figures/")))
+            assessment = record["assessment_task"]
+            labels = {"prose":"正文论证与篇幅","references":"文献覆盖与实际引用","displays":"图表数量与临床表达"}
+            signals = "、".join(labels[key] for key in assessment["signals"])
+            content[1] += ("\n\n独立读者已重点核查" + signals + "。" if signals else "\n\n未发现需额外解释的数量差异。")
+            if assessment["objections"]:
+                content[3] += "\n\n本轮已核对的作者异议见 " + "、".join(
+                    row["source"] for row in assessment["objections"].values())
         content[2] = ("Author feedback in .wf/revisions/ " + ", ".join(author) if author else
                       "No separate author request recorded in this review round.") + "\n\nExecutor corrections and reasons\n\n" + content[2]
     if scope == "package":
@@ -491,9 +567,13 @@ def approved(project: Path, scope: str) -> dict:
         if record.get("schema_version")!=6 or record.get("report") or record.get("reports") or record.get("findings"):
             raise ValueError("Author package checkpoint cannot claim an independent report/findings")
         _author_package_checks(project)
+    current = inputs(project, scope)
+    if scope == "manuscript":
+        from .draftquality import require_draft
+        require_draft(project, record, current=current)
     if (record.get("user_decision") or {}).get("value") != "no_further_review":
         raise ValueError("the user has not explicitly ended this review round")
-    if input_drift(project, record["after"], inputs(project, scope), record.get("container_inputs")):
+    if input_drift(project, record["after"], current, record.get("container_inputs")):
         raise ValueError("approved review inputs/context drifted")
     if json.loads((project / ROOT / f"{record['id']}.json").read_text(encoding="utf-8")) != record:
         raise ValueError("review index and sealed round disagree")

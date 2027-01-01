@@ -45,6 +45,10 @@ argument where needed; do not replace a list of banned words with synonyms or in
 
 Then accept the actual edited file using a small UTF-8 JSON in the existing project/temp
 area via `section_writing.py accept --section methods --review-file <actual-reading.json>`.
+For v1.42 Methods, Results, Introduction and Discussion include the current argument
+passages and tasks defined in [scientific-completeness.md](scientific-completeness.md).
+One passage can serve multiple purposes. Keep this annotation outside the paper.
+
 The JSON contains `quote` (an exact current passage), `clinical_reading` (its actual medical
 meaning) and `fact_readback` (the specific population/design/comparison, uncertainty and
 source checks performed). If the existing contextual scanner flags retained wording, its

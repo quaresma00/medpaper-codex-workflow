@@ -156,6 +156,10 @@ references each own their topic; this policy contains no historical supersession
   independent scientific GO, ordinary presentation findings close through checked scoped
   corrections and `early_review.py resolve`, preserving the original report. S18 later reads
   the completed manuscript without repeating unchanged statistical validation.
+- S12 GO permits further writing only. S17 is a working draft. In v1.42 use
+  reference/scientific-completeness.md for located argument tasks, independent judgments
+  on actual references, prose and result displays, and focused resolution of author
+  objections. Do not present a complete draft before S19 close.
 - S18 gives the complete manuscript, supplement, tables and actual figures to exactly one
   independent read-only subagent; supply its current S12 scientific report so it can reuse
   accepted science. S19 uses the genuine manuscript round. New S24 checkpoints use executor

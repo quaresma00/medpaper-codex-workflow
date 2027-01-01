@@ -20,10 +20,14 @@ reader comprehension and presentation. Do not repeat the entire analysis audit o
 analyses without a material changed input/new defect. It is not another writing pass.
 
 ## Procedure
-Start M001 before delegation: `tools/review_round.py start --scope manuscript`.
+Use reference/scientific-completeness.md for the v1.42 record. Start M001 with
+tools/review_round.py start --scope manuscript --executor-id <actual-executor>.
+Keep assessment_task and reader_task.questions_after_reading out of the unaided reading.
 Use its exact `reviewed_artifacts` hashes, including bibliography exports when present.
-Attach the actual report with `tools/review_round.py attach --scope manuscript --report
-project/07_manuscript/independent_publishability_review.md` before changing inputs.
+Use review_round.py ingest --scope manuscript --from-file <actual-reply> or attach
+--scope manuscript --report <assigned report_destination> before changing inputs.
+The tool checks the guard then publishes the original in 07_manuscript. Never ask the
+reviewer to write there during the protected reading.
 M001 remains open for safe executor correction at S19; do not ask for user decisions per
 finding. Follow S19 for close, one report, one question and the actual user answer.
 
@@ -62,7 +66,7 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    figures without code or analysis notes. Report the actual location of unexplained internal
    variables, model/source labels or ambiguous clinical units; preserve genuine statistical
    terminology and distinguish missing, not estimable and unbounded results.
-4. Preserve the review in `project/07_manuscript/independent_publishability_review.md`
+4. Return the actual report for ingestion
    under these exact headings: `Verdict`, `Critical barriers`, `Scientific validity`,
    `Reporting completeness`, `Tables and supplementary material`, `Journal suitability`,
    `Required revisions`, `Post-revision outlook`, `Reader comprehension`, `Medical presentation`.
@@ -81,10 +85,8 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    figure encodings and legends work for a medical reader without pipeline knowledge.
    Review numeric identities, not merely whether the same number exists somewhere in JSON.
    Hash coverage proves the input version, not actual understanding or scientific validity.
-5. Record one decision:
-```
-.\.venv\Scripts\python.exe tools/wf.py decide independent_publishability "READY|REVISE|NOT_READY" --why "<one-sentence basis from the independent review>"
-```
+5. The v1.42 attachment records the independent verdict directly. For earlier pins use
+   the original wf decide independent_publishability with the actual reviewer decision.
    `READY` means ready for the user's review and realistic SCIE targeting; `REVISE` means
    potentially publishable after listed corrections; `NOT_READY` means a material validity
    barrier remains. The workflow may still advance so the user can inspect the evidence.
@@ -92,8 +94,7 @@ finding. Follow S19 for close, one report, one question and the actual user answ
    delivery. At the S19 checkpoint, correct safely resolvable QA findings through the same
    scoped owner rules before presenting materials; label their origin as executor/independent
    QA, never invented user feedback. Preserve the original independent verdict and record
-   actual primary revalidation; renewed independent review is for material changed science,
-   not another automatic audit of unchanged files. Ask only if author judgment/authority is
+   the actual focused revalidation. Reuse unchanged assessments and earlier science. Ask only if author judgment/authority is
    genuinely needed. The user's explicit S19 approval still cannot be inferred.
 
 ## Outputs

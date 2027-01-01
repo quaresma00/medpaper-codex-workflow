@@ -169,7 +169,10 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
         raise ValueError("feedback_origin must distinguish author, independent_review or executor")
     interpretation = str(payload.get("interpretation", "")).strip()
     ambiguous = payload.get("ambiguous_or_requires_user_decision", [])
-    if len(feedback) < 10:
+    domains = payload.get("quality_domains", [])
+    if not isinstance(domains, list) or any(d not in {"prose","references","displays"} for d in domains):
+        raise ValueError("quality_domains may list prose, references or displays")
+    if len(feedback) < 10 and not (origin == "author" and feedback):
         raise ValueError("feedback_verbatim is missing or too short")
     if len(interpretation) < 40:
         raise ValueError("interpretation must explain the requested outcome in at least 40 characters")
@@ -241,7 +244,7 @@ def _read_batch_plan(path: Path, kinds: list[str], review_stage: str, pipe) -> d
         })
     return {
         "feedback_verbatim": feedback,
-        "feedback_origin": origin,
+        "feedback_origin": origin, "quality_domains": domains,
         "feedback_sha256": _sha256_text(feedback),
         "interpretation": interpretation,
         "items": normalized,
@@ -343,7 +346,7 @@ def _cmd_batch(args, project: Path, pipe, state: State, kinds: list[str], *, pre
         revision["items"].append(item)
     revision["feedback_updates"].append({
         "at": _now(), "feedback_verbatim": plan["feedback_verbatim"],
-        "feedback_origin": plan["feedback_origin"], "item_ids": [i["id"] for i in plan["items"]],
+        "feedback_origin": plan["feedback_origin"], "quality_domains": plan["quality_domains"], "item_ids": [i["id"] for i in plan["items"]],
         "feedback_sha256": plan["feedback_sha256"], "interpretation": plan["interpretation"],
         "journal_context_id": context_id,
     })

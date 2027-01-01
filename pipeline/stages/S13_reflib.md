@@ -9,6 +9,13 @@ Report actual distinct search PMIDs, verified articles, reading notes, located a
 and citations separately. Check the S07 lock's floor_origin before describing a minimum.
 Only author_request with the original words is an author requirement.
 
+For projects pinned at 1.42 or later, use [literature tracing](../../reference/literature-tracing.md).
+Inspect the full returned PubMed union with `tools/manuscript/maturity.py --literature`.
+Screen all strategies, including truncated results. Complete relevant follow-up searches
+and trace the bibliographies of the close comparators before closing S13. A full library
+still fails if a material counterexample is unresolved. Retain the actual topic terms,
+version links, limitations and source decisions in the existing usage.json.
+
 ## Procedure
 1. Plan the coverage before searching. The library needs to support: the clinical problem
    and its burden, what is already known, the prior work this study extends, the
@@ -94,8 +101,9 @@ prose. S17 checks the corresponding passages in the assembled manuscript.
   Use distinct actual queries with distinct translations and complete result sets,
   including a relevant study in the library. Recover missing batches or partition
   truncated searches into complete searches. In `scarcity.expansion` describe how the
-  scope changed. Map each distinct screened PMID outside the library to its actual
-  exclusion reason in `scarcity.excluded`. Explain unresolved uncertainty in
+  scope changed. On 1.42+ group unrelated topics in screening.other_topics and
+  resolve each material lead in source_review. Earlier projects retain per-PMID
+  scarcity.excluded. Explain unresolved uncertainty in
   `scarcity.limitations`. Check search relevance and selection by reading the records.
   This route cannot waive an explicit `targets.reflib_min`, a declared
   `adaptation.references.library_floor` or a previously locked minimum.
